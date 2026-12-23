@@ -4,6 +4,7 @@
 #include <QList>
 #include <QString>
 
+// 一个可阅读章节：标题、纯文本，以及它在全书文本中的起始偏移。
 struct EpubChapter {
     QString title;
     QString text;

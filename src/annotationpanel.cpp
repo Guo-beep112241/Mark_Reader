@@ -177,10 +177,12 @@ void AnnotationPanel::setSelection(int start, int end, const QString &quote)
     preview.replace(QChar::ParagraphSeparator, ' ');
     preview.replace(QChar::LineSeparator, ' ');
     preview.replace('\n', ' ');
+    // 侧栏只展示引用前 110 字，完整原文放在悬停提示里。
     if (preview.size() > 110) preview = preview.left(110) + QStringLiteral("…");
     m_quoteLabel->setText(QStringLiteral("“%1”").arg(preview));
     m_quoteLabel->setToolTip(trimmed);
-    m_hintLabel->setText(QStringLiteral("已选择 %1 字 · 保存时自动记录当前时间").arg(trimmed.size()));
+    m_hintLabel->setText(
+        QStringLiteral("已选择 %1 字 · 保存时自动记录当前时间").arg(trimmed.size()));
     m_timeLabel->setText(QStringLiteral("记录时间：%1")
                              .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm")));
     m_editor->setEnabled(true);

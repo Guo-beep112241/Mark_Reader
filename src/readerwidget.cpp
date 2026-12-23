@@ -207,7 +207,8 @@ void ReaderWidget::showAnnotations(const QList<Annotation> &annotations, bool da
         QTextEdit::ExtraSelection selection;
         selection.cursor = QTextCursor(document());
         selection.cursor.setPosition(qBound(0, annotation.start, document()->characterCount() - 1));
-        selection.cursor.setPosition(qBound(0, annotation.end, document()->characterCount() - 1), QTextCursor::KeepAnchor);
+        selection.cursor.setPosition(qBound(0, annotation.end, document()->characterCount() - 1),
+                                     QTextCursor::KeepAnchor);
         selection.format.setBackground(Theme::annotationColor(darkTheme));
         selections.append(selection);
     }

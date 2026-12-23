@@ -136,6 +136,7 @@ SettingsDialog::SettingsDialog(QWidget *parent) : QDialog(parent)
 
 void SettingsDialog::setChineseFont(const QString &family)
 {
+    // 第 0 项是“系统默认”，找不到已保存的字体时就回到这一项。
     const int index = m_chineseFont->findData(family);
     m_chineseFont->setCurrentIndex(index > 0 ? index : 0);
     updatePreview();
@@ -143,6 +144,7 @@ void SettingsDialog::setChineseFont(const QString &family)
 
 void SettingsDialog::setLatinFont(const QString &family)
 {
+    // 第 0 项是“系统默认”，找不到已保存的字体时就回到这一项。
     const int index = m_latinFont->findData(family);
     m_latinFont->setCurrentIndex(index > 0 ? index : 0);
     updatePreview();
@@ -171,15 +173,14 @@ int SettingsDialog::pointSize() const
 
 void SettingsDialog::updatePreview()
 {
-    QFont chinese(m_chineseFont->currentData().toString().isEmpty()
-                      ? Theme::defaultChineseFamily()
-                      : m_chineseFont->currentData().toString());
-    chinese.setPointSize(m_pointSize->value());
-    m_chinesePreview->setFont(chinese);
-
-    QFont latin(m_latinFont->currentData().toString().isEmpty()
-                    ? Theme::defaultLatinFamily()
-                    : m_latinFont->currentData().toString());
-    latin.setPointSize(m_pointSize->value());
-    m_latinPreview->setFont(latin);
+    const auto applyFont = [this](QLabel *label, const QComboBox *combo,
+                                  const QString &fallback) {
+        const QString family =
+            combo->currentData().toString().isEmpty() ? fallback : combo->currentData().toString();
+        QFont font(family);
+        font.setPointSize(m_pointSize->value());
+        label->setFont(font);
+    };
+    applyFont(m_chinesePreview, m_chineseFont, Theme::defaultChineseFamily());
+    applyFont(m_latinPreview, m_latinFont, Theme::defaultLatinFamily());
 }
