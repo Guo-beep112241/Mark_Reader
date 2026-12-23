@@ -101,7 +101,8 @@ QString extractChapterText(const QByteArray &contents, QString *title, QString *
 bool EpubDocument::load(const QString &path, EpubDocument *document, QString *error)
 {
     int zipError = 0;
-    std::unique_ptr<zip_t, decltype(&zip_close)> archive(zip_open(path.toUtf8().constData(), ZIP_RDONLY, &zipError), &zip_close);
+    std::unique_ptr<zip_t, decltype(&zip_close)> archive(
+        zip_open(path.toUtf8().constData(), ZIP_RDONLY, &zipError), &zip_close);
     if (!archive) {
         if (error) *error = QStringLiteral("无法打开 EPUB 文件。");
         return false;

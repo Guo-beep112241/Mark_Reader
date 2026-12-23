@@ -35,15 +35,14 @@
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
       m_store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)),
-      m_shelf(new QListWidget), m_pages(new QStackedWidget), m_reader(new ReaderWidget),
-      m_saveTimer(new QTimer(this)), m_chapters(new QComboBox), m_bookmarks(new QComboBox),
-      m_pageMode(new QComboBox), m_searchField(new QLineEdit), m_bookTitle(new QLabel),
-      m_chapterLabel(new QLabel), m_emptyState(new QLabel), m_shelfCount(new QLabel),
-      m_readerFooter(new QLabel), m_readerHint(new QLabel), m_themeButton(new QPushButton),
-      m_notesButton(new QPushButton), m_settingsButton(new QPushButton),
-      m_selectionNoteButton(nullptr), m_notePanel(new AnnotationPanel),
-      m_noteAnimation(nullptr), m_shelfPage(new PaperWidget), m_readerPage(new PaperWidget),
-      m_shelfRule(new OrnamentRule), m_readerRule(new OrnamentRule), m_shelfDelegate(nullptr)
+      m_pages(new QStackedWidget),
+      m_shelfPage(new PaperWidget),
+      m_readerPage(new PaperWidget),
+      m_shelfRule(new OrnamentRule),
+      m_readerRule(new OrnamentRule),
+      m_shelf(new QListWidget),
+      m_reader(new ReaderWidget),
+      m_saveTimer(new QTimer(this))
 {
     setWindowTitle("Mark Reader");
     resize(1100, 780);
@@ -57,7 +56,20 @@ MainWindow::MainWindow(QWidget *parent)
     const bool pageModeEnabled =
         settings.value("reader/pageMode", QStringLiteral("scroll")).toString() == QStringLiteral("page");
 
-    // ---- 书架页 -------------------------------------------------------
+    buildShelfPage();
+    buildReaderPage();
+    m_reader->setReaderFonts(m_chineseFont, m_latinFont, m_fontSize);
+    m_pageMode->setCurrentIndex(pageModeEnabled ? 1 : 0);
+    m_reader->setPageMode(pageModeEnabled ? ReaderWidget::PageMode::Page
+                                          : ReaderWidget::PageMode::Scroll);
+    applyTheme();
+    updateReaderFooter();
+    connectSignals();
+    refreshShelf();
+}
+
+void MainWindow::buildShelfPage()
+{
     m_shelfPage->setObjectName("page");
     m_shelfPage->setDarkTheme(m_darkTheme);
     auto *shelfLayout = new QVBoxLayout(m_shelfPage);
@@ -76,21 +88,21 @@ MainWindow::MainWindow(QWidget *parent)
     titleColumn->addWidget(subtitle);
     headerRow->addLayout(titleColumn);
     headerRow->addStretch(1);
-    auto *syncButton = new QPushButton("同步文件夹");
-    auto *openButton = new QPushButton("打开选中");
-    auto *removeButton = new QPushButton("从书架移除");
-    auto *importButton = new QPushButton("导入书籍");
-    importButton->setObjectName("primaryButton");
-    importButton->setToolTip("支持 EPUB 和 UTF-8 编码的 TXT；GBK/GB18030 请先另存为 UTF-8");
-    removeButton->setToolTip("从书架移除选中的书，不会删除原文件");
-    openButton->setEnabled(false);
-    removeButton->setEnabled(false);
-    m_openButton = openButton;
-    m_removeButton = removeButton;
-    headerRow->addWidget(syncButton, 0, Qt::AlignBottom);
-    headerRow->addWidget(openButton, 0, Qt::AlignBottom);
-    headerRow->addWidget(removeButton, 0, Qt::AlignBottom);
-    headerRow->addWidget(importButton, 0, Qt::AlignBottom);
+    m_syncButton = new QPushButton("同步文件夹");
+    m_openButton = new QPushButton("打开选中");
+    m_removeButton = new QPushButton("从书架移除");
+    m_importButton = new QPushButton("导入书籍");
+    m_importButton->setObjectName("primaryButton");
+    m_importButton->setToolTip("支持 EPUB 和 UTF-8 编码的 TXT；GBK/GB18030 请先另存为 UTF-8");
+    m_removeButton->setToolTip("从书架移除选中的书，不会删除原文件");
+    m_syncButton->setToolTip("从同步文件夹导入新书并自动去重；右键可更换文件夹");
+    m_syncButton->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_openButton->setEnabled(false);
+    m_removeButton->setEnabled(false);
+    headerRow->addWidget(m_syncButton, 0, Qt::AlignBottom);
+    headerRow->addWidget(m_openButton, 0, Qt::AlignBottom);
+    headerRow->addWidget(m_removeButton, 0, Qt::AlignBottom);
+    headerRow->addWidget(m_importButton, 0, Qt::AlignBottom);
     shelfLayout->addLayout(headerRow);
     shelfLayout->addSpacing(10);
     m_shelfRule->setDarkTheme(m_darkTheme);
@@ -98,6 +110,7 @@ MainWindow::MainWindow(QWidget *parent)
     shelfLayout->addSpacing(2);
 
     auto *countRow = new QHBoxLayout;
+    m_shelfCount = new QLabel;
     m_shelfCount->setObjectName("shelfCount");
     countRow->addStretch(1);
     countRow->addWidget(m_shelfCount);
@@ -120,6 +133,7 @@ MainWindow::MainWindow(QWidget *parent)
     m_shelfDelegate->setDarkTheme(m_darkTheme);
     m_shelf->setItemDelegate(m_shelfDelegate);
 
+    m_emptyState = new QLabel;
     m_emptyState->setText("书架还空着\n\n导入一本 TXT 或 EPUB，\n封面会自动生成。");
     m_emptyState->setObjectName("emptyState");
     m_emptyState->setAlignment(Qt::AlignCenter);
@@ -127,8 +141,10 @@ MainWindow::MainWindow(QWidget *parent)
     shelfLayout->addWidget(m_emptyState, 1);
     shelfLayout->addWidget(m_shelf, 1);
     m_pages->addWidget(m_shelfPage);
+}
 
-    // ---- 阅读页 -------------------------------------------------------
+void MainWindow::buildReaderPage()
+{
     m_readerPage->setObjectName("page");
     m_readerPage->setDarkTheme(m_darkTheme);
     auto *readerLayout = new QVBoxLayout(m_readerPage);
@@ -137,10 +153,11 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *toolbar = new QHBoxLayout;
     toolbar->setSpacing(8);
-    auto *backButton = new QPushButton("‹ 书架");
-    backButton->setObjectName("backButton");
+    m_backButton = new QPushButton("‹ 书架");
+    m_backButton->setObjectName("backButton");
     auto *bookTitleColumn = new QVBoxLayout;
     bookTitleColumn->setSpacing(0);
+    m_bookTitle = new QLabel;
     m_bookTitle->setObjectName("bookTitle");
     m_bookTitle->setTextFormat(Qt::PlainText);
     m_bookTitle->setText("选择一本书");
@@ -148,16 +165,18 @@ MainWindow::MainWindow(QWidget *parent)
     bookSubtitle->setObjectName("bookSubtitle");
     bookTitleColumn->addWidget(m_bookTitle);
     bookTitleColumn->addWidget(bookSubtitle);
-    toolbar->addWidget(backButton);
+    toolbar->addWidget(m_backButton);
     toolbar->addSpacing(6);
     toolbar->addLayout(bookTitleColumn, 1);
     m_chapterLabel = new QLabel("章节");
     m_chapterLabel->setObjectName("toolLabel");
+    m_chapters = new QComboBox;
     m_chapters->setObjectName("chapters");
     m_chapters->setMinimumWidth(126);
     toolbar->addWidget(m_chapterLabel);
     toolbar->addWidget(m_chapters);
 
+    m_pageMode = new QComboBox;
     m_pageMode->setObjectName("pageMode");
     m_pageMode->addItem("滚动翻页", 0);
     m_pageMode->addItem("左右翻页", 1);
@@ -165,20 +184,23 @@ MainWindow::MainWindow(QWidget *parent)
     m_pageMode->setToolTip("滚动阅读或左右翻页；左右翻页模式支持方向键、空格和滚轮翻页");
     toolbar->addWidget(m_pageMode);
 
-    auto *smaller = new QPushButton("A−");
-    smaller->setToolTip("缩小字号");
-    auto *larger = new QPushButton("A+");
-    larger->setToolTip("放大字号");
+    m_smallerButton = new QPushButton("A−");
+    m_smallerButton->setToolTip("缩小字号");
+    m_largerButton = new QPushButton("A+");
+    m_largerButton->setToolTip("放大字号");
+    m_settingsButton = new QPushButton;
     m_settingsButton->setText("设置");
     m_settingsButton->setObjectName("settingsButton");
     m_settingsButton->setToolTip("自定义中英文字体与字号");
+    m_themeButton = new QPushButton;
     m_themeButton->setToolTip("切换夜读配色");
+    m_notesButton = new QPushButton;
     m_notesButton->setText("笔记");
     m_notesButton->setObjectName("notesButton");
     m_notesButton->setCheckable(true);
     m_notesButton->setToolTip("打开读书笔记侧栏");
-    toolbar->addWidget(smaller);
-    toolbar->addWidget(larger);
+    toolbar->addWidget(m_smallerButton);
+    toolbar->addWidget(m_largerButton);
     toolbar->addWidget(m_settingsButton);
     toolbar->addWidget(m_themeButton);
     toolbar->addWidget(m_notesButton);
@@ -190,29 +212,31 @@ MainWindow::MainWindow(QWidget *parent)
 
     auto *toolsRow = new QHBoxLayout;
     toolsRow->setSpacing(8);
-    auto *annotationButton = new QPushButton("划词笔记");
-    annotationButton->setObjectName("annotationButton");
-    annotationButton->setToolTip("把正文中选中的文字记成一条带时间的笔记");
-    auto *addBookmark = new QPushButton("添加书签");
-    addBookmark->setObjectName("addBookmarkButton");
+    m_annotationButton = new QPushButton("划词笔记");
+    m_annotationButton->setObjectName("annotationButton");
+    m_annotationButton->setToolTip("把正文中选中的文字记成一条带时间的笔记");
+    m_addBookmarkButton = new QPushButton("添加书签");
+    m_addBookmarkButton->setObjectName("addBookmarkButton");
     auto *bookmarkLabel = new QLabel("书签");
     bookmarkLabel->setObjectName("toolLabel");
+    m_bookmarks = new QComboBox;
     m_bookmarks->setObjectName("bookmarks");
     m_bookmarks->setMinimumWidth(120);
     auto *searchLabel = new QLabel("检索");
     searchLabel->setObjectName("toolLabel");
+    m_searchField = new QLineEdit;
     m_searchField->setObjectName("searchField");
     m_searchField->setPlaceholderText("在本书中检索…");
-    auto *searchButton = new QPushButton("查找下一处");
-    searchButton->setObjectName("searchButton");
-    toolsRow->addWidget(annotationButton);
-    toolsRow->addWidget(addBookmark);
+    m_searchButton = new QPushButton("查找下一处");
+    m_searchButton->setObjectName("searchButton");
+    toolsRow->addWidget(m_annotationButton);
+    toolsRow->addWidget(m_addBookmarkButton);
     toolsRow->addWidget(bookmarkLabel);
     toolsRow->addWidget(m_bookmarks, 1);
     toolsRow->addSpacing(12);
     toolsRow->addWidget(searchLabel);
     toolsRow->addWidget(m_searchField, 1);
-    toolsRow->addWidget(searchButton);
+    toolsRow->addWidget(m_searchButton);
     readerLayout->addLayout(toolsRow);
     readerLayout->addSpacing(12);
 
@@ -232,6 +256,7 @@ MainWindow::MainWindow(QWidget *parent)
     readerFrame->setGraphicsEffect(shadow);
     readingRow->addWidget(readerFrame, 1);
 
+    m_notePanel = new AnnotationPanel;
     m_notePanel->setVisible(false);
     m_notePanel->setMaximumWidth(0);
     readingRow->addWidget(m_notePanel, 0);
@@ -239,7 +264,9 @@ MainWindow::MainWindow(QWidget *parent)
     readerLayout->addSpacing(8);
 
     auto *footerRow = new QHBoxLayout;
+    m_readerFooter = new QLabel;
     m_readerFooter->setObjectName("readerFooter");
+    m_readerHint = new QLabel;
     m_readerHint->setObjectName("readerFooter");
     footerRow->addWidget(m_readerFooter);
     footerRow->addStretch(1);
@@ -253,14 +280,10 @@ MainWindow::MainWindow(QWidget *parent)
     m_selectionNoteButton->setCursor(Qt::PointingHandCursor);
     m_selectionNoteButton->setToolTip("为选中的文字记录笔记");
     m_selectionNoteButton->setVisible(false);
+}
 
-    m_reader->setReaderFonts(m_chineseFont, m_latinFont, m_fontSize);
-    m_pageMode->setCurrentIndex(pageModeEnabled ? 1 : 0);
-    m_reader->setPageMode(pageModeEnabled ? ReaderWidget::PageMode::Page
-                                          : ReaderWidget::PageMode::Scroll);
-    applyTheme();
-    updateReaderFooter();
-
+void MainWindow::connectSignals()
+{
     m_saveTimer->setSingleShot(true);
     m_saveTimer->setInterval(700);
     connect(m_saveTimer, &QTimer::timeout, this, &MainWindow::saveCurrentPosition);
@@ -272,7 +295,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_reader, &ReaderWidget::selectionMade, this, &MainWindow::showSelectionNoteButton);
     connect(m_reader, &ReaderWidget::selectionCleared, this, &MainWindow::hideSelectionNoteButton);
 
-    connect(importButton, &QPushButton::clicked, this, [this] {
+    connect(m_importButton, &QPushButton::clicked, this, [this] {
         const QString path = QFileDialog::getOpenFileName(this, "导入书籍", {},
                                                           "书籍文件 (*.txt *.epub)");
         if (path.isEmpty()) return;
@@ -280,17 +303,14 @@ MainWindow::MainWindow(QWidget *parent)
         const QString id = path.endsWith(".epub", Qt::CaseInsensitive)
             ? m_store.importEpubFile(path, &error) : m_store.importTextFile(path, &error);
         if (id.isEmpty()) QMessageBox::warning(this, "导入失败", error);
-        refreshShelf();
     });
-    connect(syncButton, &QPushButton::clicked, this, [this] { runSyncFolder(); });
-    syncButton->setToolTip("从同步文件夹导入新书并自动去重；右键可更换文件夹");
-    syncButton->setContextMenuPolicy(Qt::CustomContextMenu);
-    connect(syncButton, &QWidget::customContextMenuRequested, this,
-            [this, syncButton](const QPoint &position) {
-                QMenu menu(syncButton);
+    connect(m_syncButton, &QPushButton::clicked, this, [this] { runSyncFolder(); });
+    connect(m_syncButton, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint &position) {
+                QMenu menu(m_syncButton);
                 QAction *importAction = menu.addAction("立即导入");
                 QAction *chooseAction = menu.addAction("更换同步文件夹…");
-                QAction *chosen = menu.exec(syncButton->mapToGlobal(position));
+                QAction *chosen = menu.exec(m_syncButton->mapToGlobal(position));
                 if (chosen == importAction) runSyncFolder();
                 else if (chosen == chooseAction) chooseSyncFolder();
             });
@@ -299,23 +319,23 @@ MainWindow::MainWindow(QWidget *parent)
         m_openButton->setEnabled(hasSelection);
         m_removeButton->setEnabled(hasSelection);
     });
-    connect(openButton, &QPushButton::clicked, this, [this] { openBook(m_shelf->currentRow()); });
-    connect(removeButton, &QPushButton::clicked, this, [this] { removeSelectedBook(); });
+    connect(m_openButton, &QPushButton::clicked, this, [this] { openBook(m_shelf->currentRow()); });
+    connect(m_removeButton, &QPushButton::clicked, this, [this] { removeSelectedBook(); });
     connect(m_shelf, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
         openBook(m_shelf->row(item));
     });
-    connect(backButton, &QPushButton::clicked, this, [this] {
+    connect(m_backButton, &QPushButton::clicked, this, [this] {
         saveCurrentPosition();
         hideSelectionNoteButton();
         m_pages->setCurrentIndex(0);
     });
-    connect(smaller, &QPushButton::clicked, this, [this] {
+    connect(m_smallerButton, &QPushButton::clicked, this, [this] {
         m_fontSize = qMax(12, m_fontSize - 1);
         applyReaderFonts();
         QSettings().setValue("reader/fontSize", m_fontSize);
         updateReaderFooter();
     });
-    connect(larger, &QPushButton::clicked, this, [this] {
+    connect(m_largerButton, &QPushButton::clicked, this, [this] {
         m_fontSize = qMin(32, m_fontSize + 1);
         applyReaderFonts();
         QSettings().setValue("reader/fontSize", m_fontSize);
@@ -338,7 +358,7 @@ MainWindow::MainWindow(QWidget *parent)
         setNotePanelVisible(checked);
     });
     connect(m_selectionNoteButton, &QPushButton::clicked, this, [this] { beginAnnotation(); });
-    connect(annotationButton, &QPushButton::clicked, this, [this] { beginAnnotation(); });
+    connect(m_annotationButton, &QPushButton::clicked, this, [this] { beginAnnotation(); });
     connect(m_notePanel, &AnnotationPanel::closeRequested, this, [this] {
         m_notesButton->setChecked(false);
     });
@@ -356,7 +376,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(m_bookmarks, qOverload<int>(&QComboBox::activated), this, [this](int index) {
         if (index >= 0) m_reader->setPosition(m_bookmarks->itemData(index).toInt());
     });
-    connect(addBookmark, &QPushButton::clicked, this, [this] {
+    connect(m_addBookmarkButton, &QPushButton::clicked, this, [this] {
         if (m_currentBookId.isEmpty()) return;
         QString error;
         if (!m_store.addBookmark(m_currentBookId, m_reader->position(), &error)) {
@@ -365,11 +385,10 @@ MainWindow::MainWindow(QWidget *parent)
         }
         for (const Book &book : m_store.books()) if (book.id == m_currentBookId) reloadReaderMetadata(book);
     });
-    connect(searchButton, &QPushButton::clicked, this, [this] {
+    connect(m_searchButton, &QPushButton::clicked, this, [this] {
         if (!m_reader->findText(m_searchField->text())) statusBar()->showMessage("没有找到匹配内容。", 3000);
     });
-    connect(m_searchField, &QLineEdit::returnPressed, searchButton, &QPushButton::click);
-    refreshShelf();
+    connect(m_searchField, &QLineEdit::returnPressed, m_searchButton, &QPushButton::click);
 }
 
 MainWindow::~MainWindow() { saveCurrentPosition(); }

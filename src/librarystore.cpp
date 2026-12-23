@@ -5,9 +5,9 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
-#include <QImage>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -62,8 +62,10 @@ Book bookFromJson(const QJsonObject &object)
     book.characterCount = qMax(0, object.value("characterCount").toInt());
     book.lastRead = QDateTime::fromString(object.value("lastRead").toString(), Qt::ISODate);
     book.fileModifiedAt = QDateTime::fromString(object.value("fileModifiedAt").toString(), Qt::ISODate);
-    for (const auto value : object.value("chapterTitles").toArray()) book.chapterTitles.append(value.toString());
-    for (const auto value : object.value("chapterOffsets").toArray()) book.chapterOffsets.append(qMax(0, value.toInt()));
+    for (const auto value : object.value("chapterTitles").toArray())
+        book.chapterTitles.append(value.toString());
+    for (const auto value : object.value("chapterOffsets").toArray())
+        book.chapterOffsets.append(qMax(0, value.toInt()));
     for (const auto value : object.value("bookmarks").toArray()) {
         const auto entry = value.toObject();
         book.bookmarks.append({entry.value("id").toString(), qMax(0, entry.value("position").toInt()),
@@ -114,18 +116,48 @@ bool writeLibrary(const QString &path, const QList<Book> &books, QString *error)
     return true;
 }
 
-void mergeEntries(QList<Bookmark> &target, const QList<Bookmark> &source)
+// 按 id 合并书签或笔记：保留已有顺序，只追加来源里还没有的条目。
+template <typename Entry>
+void mergeEntries(QList<Entry> &target, const QList<Entry> &source)
 {
     QSet<QString> ids;
     for (const auto &entry : target) ids.insert(entry.id);
-    for (const auto &entry : source) if (!ids.contains(entry.id)) target.append(entry);
+    for (const auto &entry : source)
+        if (!ids.contains(entry.id)) target.append(entry);
 }
 
-void mergeEntries(QList<Annotation> &target, const QList<Annotation> &source)
+// 一个 EPUB 源文件读出的全部内容，导入单本和批量同步共用。
+struct EpubSource {
+    Book book;
+    QByteArray contents;
+    QByteArray cover;
+    QString plainText;
+};
+
+// 读取 EPUB 源文件，整理出书库需要的书名、章节、封面和原文；
+// 失败原因交给调用方决定如何展示。
+bool readEpubSource(const QString &path, EpubSource *source, QString *error)
 {
-    QSet<QString> ids;
-    for (const auto &entry : target) ids.insert(entry.id);
-    for (const auto &entry : source) if (!ids.contains(entry.id)) target.append(entry);
+    EpubDocument document;
+    if (!EpubDocument::load(path, &document, error)) return false;
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (error) *error = file.errorString();
+        return false;
+    }
+    const QFileInfo info(path);
+    source->contents = file.readAll();
+    source->book.title = document.title.trimmed().isEmpty() ? info.completeBaseName()
+                                                            : document.title;
+    source->book.characterCount = static_cast<int>(document.text.size());
+    source->book.fileModifiedAt = info.lastModified();
+    for (const EpubChapter &chapter : document.chapters) {
+        source->book.chapterTitles.append(chapter.title);
+        source->book.chapterOffsets.append(chapter.offset);
+    }
+    source->cover = document.coverData;
+    source->plainText = document.text;
+    return true;
 }
 
 // 判断两本书是否重复的门槛：书名要足够接近，正文也要大量重合。
@@ -351,9 +383,10 @@ QString LibraryStore::importTextFile(const QString &sourcePath, QString *error)
     }
     const QString decoded = QString::fromUtf8(contents.constData(), contents.size());
     if (decoded.toUtf8() != contents) {
-        if (error)
+        if (error) {
             *error = QStringLiteral("文件不是有效的 UTF-8 文本。目前只支持 UTF-8 编码的 TXT；"
                                     "GBK/GB18030 等中文旧编码请先用文本编辑器另存为 UTF-8 再导入。");
+        }
         return {};
     }
     Book book;
@@ -365,24 +398,9 @@ QString LibraryStore::importTextFile(const QString &sourcePath, QString *error)
 
 QString LibraryStore::importEpubFile(const QString &sourcePath, QString *error)
 {
-    EpubDocument document;
-    if (!EpubDocument::load(sourcePath, &document, error)) return {};
-    QFile source(sourcePath);
-    if (!source.open(QIODevice::ReadOnly)) {
-        if (error) *error = source.errorString();
-        return {};
-    }
-    const QByteArray contents = source.readAll();
-    Book book;
-    book.title = document.title.trimmed().isEmpty() ? QFileInfo(sourcePath).completeBaseName()
-                                                    : document.title;
-    book.characterCount = document.text.size();
-    book.fileModifiedAt = QFileInfo(sourcePath).lastModified();
-    for (const auto &chapter : document.chapters) {
-        book.chapterTitles.append(chapter.title);
-        book.chapterOffsets.append(chapter.offset);
-    }
-    return insertBook(book, QStringLiteral(".epub"), contents, document.coverData, error);
+    EpubSource source;
+    if (!readEpubSource(sourcePath, &source, error)) return {};
+    return insertBook(source.book, QStringLiteral(".epub"), source.contents, source.cover, error);
 }
 
 QString LibraryStore::insertBook(Book book, const QString &suffix, const QByteArray &contents,
@@ -512,7 +530,8 @@ bool LibraryStore::importFolder(const QString &folderPath, FolderImportSummary *
         const QString path = iterator.next();
         const QString suffix = QFileInfo(path).suffix().toLower();
         if (suffix != QStringLiteral("txt") && suffix != QStringLiteral("epub")) continue;
-        // 旧版“同步文件夹”会把应用内副本导出成 <UUID>.txt/.epub，不要把它们当新书再导入。
+        // 旧版“同步文件夹”会把应用内副本导出成 <UUID>.txt/.epub，
+        // 不要把它们当新书再导入。
         if (!QUuid::fromString(QFileInfo(path).completeBaseName()).isNull()) continue;
         paths.append(path);
     }
@@ -537,37 +556,25 @@ bool LibraryStore::importFolder(const QString &folderPath, FolderImportSummary *
     };
 
     for (const QString &path : paths) {
-        const bool epub = QFileInfo(path).suffix().compare("epub", Qt::CaseInsensitive) == 0;
-        const QString fileName = QFileInfo(path).fileName();
+        const QFileInfo info(path);
+        const bool epub = info.suffix().compare("epub", Qt::CaseInsensitive) == 0;
+        const QString fileName = info.fileName();
         Book book;
-        book.fileModifiedAt = QFileInfo(path).lastModified();
         QString candidateText;
         QByteArray contents;
         QByteArray cover;
         if (epub) {
-            EpubDocument document;
+            EpubSource source;
             QString loadError;
-            if (!EpubDocument::load(path, &document, &loadError)) {
+            if (!readEpubSource(path, &source, &loadError)) {
                 ++collected.failed;
                 collected.warnings.append(QStringLiteral("%1：%2").arg(fileName, loadError));
                 continue;
             }
-            QFile file(path);
-            if (!file.open(QIODevice::ReadOnly)) {
-                ++collected.failed;
-                collected.warnings.append(QStringLiteral("%1：%2").arg(fileName, file.errorString()));
-                continue;
-            }
-            contents = file.readAll();
-            book.title = document.title.trimmed().isEmpty() ? QFileInfo(path).completeBaseName()
-                                                            : document.title;
-            book.characterCount = static_cast<int>(document.text.size());
-            for (const EpubChapter &chapter : document.chapters) {
-                book.chapterTitles.append(chapter.title);
-                book.chapterOffsets.append(chapter.offset);
-            }
-            cover = document.coverData;
-            candidateText = document.text;
+            book = source.book;
+            contents = source.contents;
+            cover = source.cover;
+            candidateText = source.plainText;
         } else {
             QFile file(path);
             if (!file.open(QIODevice::ReadOnly)) {
@@ -584,25 +591,30 @@ bool LibraryStore::importFolder(const QString &folderPath, FolderImportSummary *
                         .arg(fileName));
                 continue;
             }
-            book.title = QFileInfo(path).completeBaseName();
+            book.title = info.completeBaseName();
             book.characterCount = static_cast<int>(decoded.size());
+            book.fileModifiedAt = info.lastModified();
             candidateText = decoded;
         }
 
         const QString titleKey = normalizedTitle(book.title);
         bool sameTitle = false;
         for (const KnownBook &entry : known) {
-            if (normalizedTitleSimilarity(titleKey, entry.titleKey) < kTitleSimilarityThreshold) continue;
-            sameTitle = true;
-            break;
+            if (normalizedTitleSimilarity(titleKey, entry.titleKey) >= kTitleSimilarityThreshold) {
+                sameTitle = true;
+                break;
+            }
         }
         bool duplicate = false;
         if (sameTitle) {
             const ContentSignature signature = signatureForText(candidateText);
             if (signature.usable) {
                 for (KnownBook &entry : known) {
-                    if (normalizedTitleSimilarity(titleKey, entry.titleKey) < kTitleSimilarityThreshold) continue;
-                    if (contentSimilarity(signature, knownSignature(entry)) < kContentSimilarityThreshold) continue;
+                    if (normalizedTitleSimilarity(titleKey, entry.titleKey) < kTitleSimilarityThreshold)
+                        continue;
+                    if (contentSimilarity(signature, knownSignature(entry))
+                        < kContentSimilarityThreshold)
+                        continue;
                     duplicate = true;
                     break;
                 }
@@ -668,7 +680,9 @@ bool LibraryStore::mergeDuplicates(int *removedCount, QString *error)
         if (absorbed.at(i)) continue;
         for (int j = i + 1; j < books.size(); ++j) {
             if (absorbed.at(j)) continue;
-            if (normalizedTitleSimilarity(titleKeys.at(i), titleKeys.at(j)) < kTitleSimilarityThreshold) continue;
+            if (normalizedTitleSimilarity(titleKeys.at(i), titleKeys.at(j))
+                < kTitleSimilarityThreshold)
+                continue;
             const ContentSignature &first = signatureAt(i);
             const ContentSignature &second = signatureAt(j);
             if (!first.usable || !second.usable) continue;

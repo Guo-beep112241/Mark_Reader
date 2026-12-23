@@ -5,11 +5,24 @@
 #include <QLinearGradient>
 #include <QPainter>
 #include <QPixmap>
-#include <QRadialGradient>
 #include <QPolygonF>
+#include <QRadialGradient>
 #include <QRandomGenerator>
 
 namespace Theme {
+
+namespace {
+// 从候选列表里筛出本机已安装的字体，保持候选顺序并去掉重复项。
+QStringList installedChoices(const QStringList &candidates)
+{
+    const QStringList installed = QFontDatabase::families();
+    QStringList result;
+    for (const QString &family : candidates) {
+        if (installed.contains(family) && !result.contains(family)) result.append(family);
+    }
+    return result;
+}
+}
 
 Palette palette(bool dark)
 {
@@ -75,11 +88,7 @@ QStringList serifFamilies()
             QStringLiteral("Georgia"),
             QStringLiteral("Times New Roman"),
         };
-        const QStringList installed = QFontDatabase::families();
-        QStringList result;
-        for (const QString &family : candidates) {
-            if (installed.contains(family)) result.append(family);
-        }
+        QStringList result = installedChoices(candidates);
         if (result.isEmpty()) result.append(QStringLiteral("Georgia"));
         return result;
     }();
@@ -102,12 +111,7 @@ QStringList chineseFontChoices()
             QStringLiteral("Noto Serif CJK SC"),
             QStringLiteral("Source Han Serif SC"),
         };
-        const QStringList installed = QFontDatabase::families();
-        QStringList result;
-        for (const QString &family : candidates) {
-            if (installed.contains(family) && !result.contains(family)) result.append(family);
-        }
-        return result;
+        return installedChoices(candidates);
     }();
     return selected;
 }
@@ -126,12 +130,7 @@ QStringList latinFontChoices()
             QStringLiteral("Avenir Next"),
             QStringLiteral("Garamond"),
         };
-        const QStringList installed = QFontDatabase::families();
-        QStringList result;
-        for (const QString &family : candidates) {
-            if (installed.contains(family) && !result.contains(family)) result.append(family);
-        }
-        return result;
+        return installedChoices(candidates);
     }();
     return selected;
 }
@@ -183,6 +182,7 @@ QPixmap noiseTile(bool dark)
     QPixmap *&cached = dark ? darkTile : lightTile;
     if (cached) return *cached;
 
+    // 随机撒点并画少量短纤维，生成可平铺的纸张纹理。
     constexpr int size = 190;
     QImage image(size, size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
@@ -215,6 +215,7 @@ QPixmap noiseTile(bool dark)
 }
 
 namespace {
+// 四角各画一组金色短线和小菱形，作为纸张外框的角饰。
 void paintCornerOrnaments(QPainter &painter, const QRect &rect, const QColor &gold)
 {
     QColor strong = gold;
@@ -255,7 +256,8 @@ void paintBackdrop(QPainter &painter, const QRect &rect, bool dark)
     painter.fillRect(rect, base);
     painter.drawTiledPixmap(rect, noiseTile(dark));
 
-    QRadialGradient light(rect.center() - QPoint(0, rect.height() / 4), qMax(rect.width(), rect.height()) * 0.62);
+    QRadialGradient light(rect.center() - QPoint(0, rect.height() / 4),
+                          qMax(rect.width(), rect.height()) * 0.62);
     light.setColorAt(0.0, QColor(255, 250, 235, dark ? 12 : 30));
     light.setColorAt(1.0, QColor(0, 0, 0, 0));
     painter.fillRect(rect, light);
@@ -290,7 +292,8 @@ void paintReaderPaper(QPainter &painter, const QRect &rect, bool dark)
     painter.fillRect(rect, base);
     painter.drawTiledPixmap(rect, noiseTile(dark));
 
-    QRadialGradient light(rect.center() - QPoint(0, rect.height() / 5), qMax(rect.width(), rect.height()) * 0.7);
+    QRadialGradient light(rect.center() - QPoint(0, rect.height() / 5),
+                          qMax(rect.width(), rect.height()) * 0.7);
     light.setColorAt(0.0, QColor(255, 251, 238, dark ? 10 : 36));
     light.setColorAt(1.0, QColor(0, 0, 0, 0));
     painter.fillRect(rect, light);

@@ -5,6 +5,7 @@
 #include <QString>
 #include <QStringList>
 
+// 书签：记录正文位置、自动生成的标签和时间。
 struct Bookmark {
     QString id;
     int position = 0;
@@ -12,6 +13,7 @@ struct Bookmark {
     QDateTime createdAt;
 };
 
+// 笔记：一段被划线的原文引用、可选的心得和记录时间。
 struct Annotation {
     QString id;
     int start = 0;

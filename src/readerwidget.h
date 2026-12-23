@@ -44,7 +44,7 @@ public:
     int pageCount() const;
     void nextPage();
     void previousPage();
-    // 测试与“减少动态效果”场景可以关闭翻页动画。
+    // 关闭翻页动画后，翻页会直接跳到目标位置；测试可借此跳过动画等待。
     void setAnimationsEnabled(bool enabled) { m_animationsEnabled = enabled; }
     bool animationsEnabled() const { return m_animationsEnabled; }
 

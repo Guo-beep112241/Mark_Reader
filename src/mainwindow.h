@@ -30,6 +30,11 @@ protected:
     void closeEvent(QCloseEvent *event) override;
 
 private:
+    // 构建两张页面并连接交互信号。
+    void buildShelfPage();
+    void buildReaderPage();
+    void connectSignals();
+
     void refreshShelf();
     void openBook(int row);
     void removeSelectedBook();
@@ -52,33 +57,49 @@ private:
     void hideSelectionNoteButton();
 
     LibraryStore m_store;
-    QListWidget *m_shelf;
-    QStackedWidget *m_pages;
-    ReaderWidget *m_reader;
-    QTimer *m_saveTimer;
-    QComboBox *m_chapters;
-    QComboBox *m_bookmarks;
-    QComboBox *m_pageMode;
-    QLineEdit *m_searchField;
-    QLabel *m_bookTitle;
-    QLabel *m_chapterLabel;
-    QLabel *m_emptyState;
-    QLabel *m_shelfCount;
-    QLabel *m_readerFooter;
-    QLabel *m_readerHint;
-    QPushButton *m_themeButton;
+
+    // 两个页面共用的容器与装饰。
+    QStackedWidget *m_pages = nullptr;
+    PaperWidget *m_shelfPage = nullptr;
+    PaperWidget *m_readerPage = nullptr;
+    OrnamentRule *m_shelfRule = nullptr;
+    OrnamentRule *m_readerRule = nullptr;
+
+    // 书架页控件。
+    QListWidget *m_shelf = nullptr;
+    CoverGridDelegate *m_shelfDelegate = nullptr;
+    QLabel *m_emptyState = nullptr;
+    QLabel *m_shelfCount = nullptr;
+    QPushButton *m_syncButton = nullptr;
+    QPushButton *m_importButton = nullptr;
     QPushButton *m_openButton = nullptr;
     QPushButton *m_removeButton = nullptr;
-    QPushButton *m_notesButton;
-    QPushButton *m_settingsButton;
-    QPushButton *m_selectionNoteButton;
-    AnnotationPanel *m_notePanel;
-    QPropertyAnimation *m_noteAnimation;
-    PaperWidget *m_shelfPage;
-    PaperWidget *m_readerPage;
-    OrnamentRule *m_shelfRule;
-    OrnamentRule *m_readerRule;
-    CoverGridDelegate *m_shelfDelegate;
+
+    // 阅读页控件。
+    ReaderWidget *m_reader = nullptr;
+    QComboBox *m_chapters = nullptr;
+    QComboBox *m_bookmarks = nullptr;
+    QComboBox *m_pageMode = nullptr;
+    QLineEdit *m_searchField = nullptr;
+    QLabel *m_bookTitle = nullptr;
+    QLabel *m_chapterLabel = nullptr;
+    QLabel *m_readerFooter = nullptr;
+    QLabel *m_readerHint = nullptr;
+    QPushButton *m_backButton = nullptr;
+    QPushButton *m_smallerButton = nullptr;
+    QPushButton *m_largerButton = nullptr;
+    QPushButton *m_themeButton = nullptr;
+    QPushButton *m_settingsButton = nullptr;
+    QPushButton *m_notesButton = nullptr;
+    QPushButton *m_annotationButton = nullptr;
+    QPushButton *m_addBookmarkButton = nullptr;
+    QPushButton *m_searchButton = nullptr;
+    QPushButton *m_selectionNoteButton = nullptr;
+
+    // 笔记侧栏、定时保存和阅读状态。
+    AnnotationPanel *m_notePanel = nullptr;
+    QPropertyAnimation *m_noteAnimation = nullptr;
+    QTimer *m_saveTimer = nullptr;
     QHash<QString, QPixmap> m_coverCache;
     QString m_currentBookId;
     QString m_chineseFont;

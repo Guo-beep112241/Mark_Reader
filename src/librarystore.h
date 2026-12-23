@@ -21,7 +21,9 @@ class LibraryStore {
 public:
     explicit LibraryStore(QString dataDirectory);
 
+    // 返回按最近阅读时间排序的书架列表。
     QList<Book> books() const;
+    // 导入单本 TXT/EPUB，成功时返回新书 ID，失败时返回空字符串并写入 error。
     QString importTextFile(const QString &sourcePath, QString *error = nullptr);
     QString importEpubFile(const QString &sourcePath, QString *error = nullptr);
     // 扫描文件夹（含子文件夹）中的 TXT/EPUB，把书库里还没有的书导入进来。
@@ -32,13 +34,17 @@ public:
     int dedupe(QString *error = nullptr);
     // 默认同步来源：iCloud Drive 的“本机迁移/Documents/kindle”目录。
     static QString defaultSyncFolder();
+    // 应用内书籍副本的完整路径。
     QString textPath(const Book &book) const;
-    // 每本书的封面由书籍 ID 派生，文件名固定，便于同步文件夹一起复制。
+    // 每本书的封面保存为 <id>-cover.png，文件名由书籍 ID 派生，便于查找和清理。
     QString coverPath(const Book &book) const;
     // 从书架移除书籍，同时删除应用内副本和封面；原文件不受影响。
     bool removeBook(const QString &bookId, QString *error = nullptr);
+    // 保存阅读进度，并把这本书的最近阅读时间更新为当前时间。
     bool savePosition(const QString &bookId, int position, QString *error = nullptr);
+    // 在指定位置添加书签，标签按书签数量自动编号。
     bool addBookmark(const QString &bookId, int position, QString *error = nullptr);
+    // 保存一条划线笔记；引用不能为空，笔记内容可以为空。
     bool addAnnotation(const QString &bookId, int start, int end, const QString &quote,
                        const QString &note, QString *error = nullptr);
 

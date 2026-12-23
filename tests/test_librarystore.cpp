@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QIcon>
 #include <QImage>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
 #include <QPainter>
@@ -998,6 +999,28 @@ private slots:
         QCOMPARE(reader->latinFamily(), QStringLiteral("Baskerville"));
         QCOMPARE(reader->pointSize(), 20);
         QCOMPARE(reader->pageMode(), ReaderWidget::PageMode::Page);
+        settings.clear();
+    }
+
+    void mainWindowBuildsShelfAndReaderControls()
+    {
+        QSettings settings;
+        settings.clear();
+        MainWindow window;
+
+        QVERIFY(window.findChild<QListWidget *>(QStringLiteral("shelf")) != nullptr);
+        QVERIFY(window.findChild<ReaderWidget *>(QStringLiteral("reader")) != nullptr);
+        QVERIFY(window.findChild<AnnotationPanel *>() != nullptr);
+        QVERIFY(window.findChild<QComboBox *>(QStringLiteral("pageMode")) != nullptr);
+        QVERIFY(window.findChild<QLineEdit *>(QStringLiteral("searchField")) != nullptr);
+        const QList<QString> buttonTexts = {
+            QStringLiteral("同步文件夹"), QStringLiteral("导入书籍"), QStringLiteral("打开选中"),
+            QStringLiteral("从书架移除"), QStringLiteral("‹ 书架"), QStringLiteral("设置"),
+            QStringLiteral("笔记"), QStringLiteral("划词笔记"), QStringLiteral("添加书签"),
+            QStringLiteral("查找下一处"),
+        };
+        for (const QString &text : buttonTexts)
+            QVERIFY2(buttonWithText(&window, text) != nullptr, qPrintable(text));
         settings.clear();
     }
 
