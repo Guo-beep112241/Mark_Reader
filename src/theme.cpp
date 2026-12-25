@@ -348,7 +348,6 @@ QFrame#noteSidebar {
     border-left: 2px solid @gold;
 }
 QLabel#notePanelTitle { font-size: 19px; font-weight: 600; color: @ink; }
-QLabel#notePanelSubtitle { font-size: 10px; color: @gold; }
 QLabel#noteListHeader { font-size: 13px; font-weight: 600; color: @ink; }
 QLabel#noteQuote {
     color: @ink;

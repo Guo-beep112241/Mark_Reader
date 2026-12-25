@@ -87,11 +87,6 @@ AnnotationPanel::AnnotationPanel(QWidget *parent) : QFrame(parent)
     header->addWidget(close);
     root->addLayout(header);
 
-    auto *subtitle = new QLabel("划词记录 · 自动带时间戳");
-    subtitle->setObjectName("notePanelSubtitle");
-    root->addWidget(subtitle);
-    root->addSpacing(2);
-
     auto *composer = new QFrame;
     composer->setObjectName("noteComposer");
     auto *composerLayout = new QVBoxLayout(composer);
@@ -108,7 +103,7 @@ AnnotationPanel::AnnotationPanel(QWidget *parent) : QFrame(parent)
     m_hintLabel->setWordWrap(true);
     m_editor = new QPlainTextEdit;
     m_editor->setObjectName("noteEditor");
-    m_editor->setPlaceholderText("写下此刻的想法…（可留空，只保留划线）");
+    m_editor->setPlaceholderText("写下此刻的想法…");
     m_editor->setFixedHeight(78);
     m_editor->setTabChangesFocus(true);
 
