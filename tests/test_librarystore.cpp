@@ -16,6 +16,7 @@
 #include <QFrame>
 #include <QIcon>
 #include <QImage>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMap>
@@ -968,6 +969,12 @@ private slots:
         auto *saveButton = panel.findChild<QPushButton *>(QStringLiteral("primaryButton"));
         QVERIFY(editor != nullptr);
         QVERIFY(saveButton != nullptr);
+        // 标题下不再显示“划词记录 · 自动带时间戳”副标题。
+        QVERIFY(panel.findChild<QLabel *>(QStringLiteral("notePanelSubtitle")) == nullptr);
+        for (const QLabel *label : panel.findChildren<QLabel *>())
+            QVERIFY2(!label->text().contains(QStringLiteral("划词记录")), qPrintable(label->text()));
+        // 输入框提示只保留“写下此刻的想法…”，不再附带括号说明。
+        QCOMPARE(editor->placeholderText(), QStringLiteral("写下此刻的想法…"));
         QVERIFY(editor->isEnabled());
         editor->setPlainText(QStringLiteral("随手记下"));
         QTest::mouseClick(saveButton, Qt::LeftButton);
