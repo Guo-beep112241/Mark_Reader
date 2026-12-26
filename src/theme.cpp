@@ -173,6 +173,65 @@ QColor annotationColor(bool dark)
     return palette(dark).highlight;
 }
 
+QColor heatColor(int level, bool dark)
+{
+    level = qBound(0, level, 4);
+    if (dark) {
+        static const QColor levels[] = {QColor("#342c21"), QColor("#54432b"), QColor("#7c5c31"),
+                                        QColor("#a87d3f"), QColor("#d3ac65")};
+        return levels[level];
+    }
+    static const QColor levels[] = {QColor("#dfd0b4"), QColor("#e3c193"), QColor("#d6945a"),
+                                    QColor("#b95f3c"), QColor("#8a3228")};
+    return levels[level];
+}
+
+QPixmap avatarPixmap(const QString &nickname, int pixelSize, bool dark)
+{
+    if (pixelSize <= 0) return {};
+    const Palette colors = palette(dark);
+    // 按 2 倍分辨率绘制，Retina 屏上的圆形印章和首字保持清晰。
+    constexpr int scale = 2;
+    QPixmap pixmap(pixelSize * scale, pixelSize * scale);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.scale(scale, scale);
+
+    const QRectF disc(1.0, 1.0, pixelSize - 2.0, pixelSize - 2.0);
+    QLinearGradient ring(disc.topLeft(), disc.bottomRight());
+    ring.setColorAt(0.0, colors.gold.lighter(115));
+    ring.setColorAt(1.0, colors.gold.darker(120));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ring);
+    painter.drawEllipse(disc);
+
+    const QRectF face = disc.adjusted(2.2, 2.2, -2.2, -2.2);
+    QLinearGradient fill(face.topLeft(), face.bottomLeft());
+    fill.setColorAt(0.0, colors.accent);
+    fill.setColorAt(1.0, colors.accentDark);
+    painter.setBrush(fill);
+    painter.drawEllipse(face);
+
+    QColor hairline = colors.accentInk;
+    hairline.setAlpha(90);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(hairline, qMax(1.0, pixelSize * 0.012)));
+    const qreal inset = pixelSize * 0.075;
+    painter.drawEllipse(face.adjusted(inset, inset, -inset, -inset));
+
+    const QString name = nickname.trimmed();
+    QString glyph = QStringLiteral("读");
+    if (!name.isEmpty())
+        glyph = name.left(name.size() > 1 && name.at(0).isHighSurrogate() ? 2 : 1).toUpper();
+    painter.setFont(uiFont(qMax(8, qRound(pixelSize * 0.46)), true));
+    painter.setPen(colors.accentInk);
+    painter.drawText(QRectF(0, 0, pixelSize, pixelSize), Qt::AlignCenter, glyph);
+    painter.end();
+    pixmap.setDevicePixelRatio(scale);
+    return pixmap;
+}
+
 QPixmap noiseTile(bool dark)
 {
     // 使用进程级缓存避免每帧重建纹理。这里有意让 QPixmap 活到进程结束，
@@ -358,7 +417,7 @@ QLabel#noteQuote {
 QLabel#noteComposerHint, QLabel#noteEmpty { font-size: 11px; color: @muted; }
 QLabel#noteTimestamp { font-size: 11px; color: @gold; }
 QFrame#noteComposer { background: transparent; border: 1px solid @border; border-radius: 3px; }
-QPlainTextEdit#noteEditor {
+QPlainTextEdit#noteEditor, QPlainTextEdit#wishNoteEdit {
     background: @field;
     color: @ink;
     border: 1px solid @border;
@@ -367,7 +426,7 @@ QPlainTextEdit#noteEditor {
     selection-background-color: @selection;
     selection-color: @ink;
 }
-QPlainTextEdit#noteEditor:focus { border-color: @gold; }
+QPlainTextEdit#noteEditor:focus, QPlainTextEdit#wishNoteEdit:focus { border-color: @gold; }
 QScrollArea#noteScrollArea { background: transparent; border: none; }
 QScrollArea#noteScrollArea > QWidget > QWidget { background: transparent; }
 QFrame#noteCard { background: @field; border: 1px solid @border; border-radius: 3px; }
@@ -386,6 +445,60 @@ QPushButton#selectionNoteButton {
     font-size: 12px;
 }
 QPushButton#selectionNoteButton:hover { background: @accentDark; border-color: @gold; }
+
+QFrame#profileCard {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @panelTop, stop:1 @panelBottom);
+    border: 1px solid @border;
+    border-radius: 3px;
+}
+QLabel#profileNickname { font-size: 24px; font-weight: 600; color: @ink; }
+QLabel#profileBio { font-size: 13px; color: @muted; }
+QLabel#profileRange { font-size: 11px; color: @muted; }
+QLabel[profileStat="true"] { font-size: 22px; font-weight: 600; color: @ink; }
+QLabel#profileStatLabel { font-size: 11px; color: @gold; }
+QLabel#sectionTitle { font-size: 15px; font-weight: 600; color: @ink; }
+
+QFrame#wishlistPanel {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 @panelTop, stop:1 @panelBottom);
+    border: 1px solid @border;
+    border-top: 2px solid @gold;
+    border-radius: 3px;
+}
+QLabel#wishlistTitle { font-size: 15px; font-weight: 600; color: @ink; }
+QLabel#wishlistCount { font-size: 11px; color: @gold; }
+QLabel#wishEmpty { font-size: 12px; color: @muted; }
+QFrame#wishCard { background: @field; border: 1px solid @border; border-radius: 3px; }
+QFrame#wishCard:hover { border-color: @gold; }
+QLabel#wishTitle { font-size: 14px; font-weight: 600; color: @ink; }
+QLabel#wishAuthor { font-size: 11px; color: @gold; }
+QLabel#wishNote { font-size: 12px; color: @muted; }
+QPushButton#wishAddButton { padding: 3px 10px; min-height: 16px; font-size: 13px; }
+QPushButton#wishAddButton:pressed { padding: 4px 10px 2px 10px; }
+QPushButton#wishEditButton, QPushButton#wishRemoveButton {
+    padding: 0;
+    min-height: 18px;
+    min-width: 22px;
+    max-width: 22px;
+    max-height: 22px;
+    font-size: 13px;
+}
+QPushButton#wishEditButton:pressed, QPushButton#wishRemoveButton:pressed {
+    padding: 1px 0 0 0;
+}
+QScrollArea#wishScroll { background: transparent; border: none; }
+QScrollArea#wishScroll > QWidget > QWidget { background: transparent; }
+
+QPushButton[avatarButton="true"] {
+    background: transparent;
+    border: none;
+    padding: 0;
+    min-height: 0;
+}
+QPushButton[avatarButton="true"]:hover, QPushButton[avatarButton="true"]:pressed {
+    background: transparent;
+    border: none;
+    padding: 0;
+}
 
 QLabel#dialogTitle { font-size: 22px; font-weight: 600; color: @ink; }
 QLabel#dialogSubtitle { font-size: 10px; color: @gold; }

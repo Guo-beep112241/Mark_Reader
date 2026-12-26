@@ -8,7 +8,7 @@ find_package(Qt6 REQUIRED COMPONENTS Widgets Test)
 find_package(libzip CONFIG REQUIRED)
 
 add_library(reader_core src/book.cpp src/epubdocument.cpp src/librarystore.cpp
-    src/coverart.cpp src/theme.cpp)
+    src/coverart.cpp src/theme.cpp src/readerprofile.cpp)
 target_include_directories(reader_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(reader_core PUBLIC Qt6::Core Qt6::Gui libzip::zip)
 
@@ -18,6 +18,9 @@ set(MARKREADER_UI_SOURCES
     src/retrowidgets.cpp
     src/settingsdialog.cpp
     src/annotationpanel.cpp
+    src/readingheatmap.cpp
+    src/profilepage.cpp
+    src/wishlistpanel.cpp
 )
 
 add_executable(mark-reader src/main.cpp ${MARKREADER_UI_SOURCES})

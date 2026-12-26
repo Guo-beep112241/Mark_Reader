@@ -2,11 +2,11 @@
 
 #include <QColor>
 #include <QFont>
+#include <QPixmap>
 #include <QString>
 #include <QStringList>
 
 class QPainter;
-class QPixmap;
 class QRect;
 
 // 复古阅读器的统一视觉语言：纸张色、墨色、烫金细节和字体选择都集中在这里，
@@ -51,6 +51,10 @@ QFont uiFont(int pixelSize, bool bold = false);
 // 阅读器正文默认字体；需要中英文分别设置时由 ReaderWidget 按字符补上英文格式。
 QFont readerFont(int pointSize);
 QColor annotationColor(bool dark);
+// 阅读热力图五档颜色：0 无记录，4 阅读时间最长；夜读主题用更亮的金色区分。
+QColor heatColor(int level, bool dark);
+// 圆形印章头像：烫金外圈、暗红底，取昵称首字；昵称为空时用“读”。
+QPixmap avatarPixmap(const QString &nickname, int pixelSize, bool dark);
 
 // 绘制做旧纸张背景：渐变纸色、细颗粒纹理、暗角与烫金双线边框。
 void paintBackdrop(QPainter &painter, const QRect &rect, bool dark);
