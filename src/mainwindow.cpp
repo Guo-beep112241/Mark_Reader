@@ -1,14 +1,18 @@
 #include "mainwindow.h"
 
 #include "annotationpanel.h"
+#include "profilepage.h"
 #include "readerwidget.h"
 #include "retrowidgets.h"
 #include "settingsdialog.h"
 #include "theme.h"
+#include "wishlistpanel.h"
 
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDate>
+#include <QDialog>
 #include <QDir>
 #include <QEasingCurve>
 #include <QEventLoop>
@@ -17,6 +21,7 @@
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListView>
@@ -35,6 +40,7 @@
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent),
       m_store(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)),
+      m_profile(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)),
       m_pages(new QStackedWidget),
       m_shelfPage(new PaperWidget),
       m_readerPage(new PaperWidget),
@@ -42,7 +48,8 @@ MainWindow::MainWindow(QWidget *parent)
       m_readerRule(new OrnamentRule),
       m_shelf(new QListWidget),
       m_reader(new ReaderWidget),
-      m_saveTimer(new QTimer(this))
+      m_saveTimer(new QTimer(this)),
+      m_readingTimer(new QTimer(this))
 {
     setWindowTitle("Mark Reader");
     resize(1100, 780);
@@ -58,6 +65,7 @@ MainWindow::MainWindow(QWidget *parent)
 
     buildShelfPage();
     buildReaderPage();
+    buildProfilePage();
     m_reader->setReaderFonts(m_chineseFont, m_latinFont, m_fontSize);
     m_pageMode->setCurrentIndex(pageModeEnabled ? 1 : 0);
     m_reader->setPageMode(pageModeEnabled ? ReaderWidget::PageMode::Page
@@ -66,6 +74,8 @@ MainWindow::MainWindow(QWidget *parent)
     updateReaderFooter();
     connectSignals();
     refreshShelf();
+    refreshWishlist();
+    refreshProfile();
 }
 
 void MainWindow::buildShelfPage()
@@ -99,22 +109,36 @@ void MainWindow::buildShelfPage()
     m_syncButton->setContextMenuPolicy(Qt::CustomContextMenu);
     m_openButton->setEnabled(false);
     m_removeButton->setEnabled(false);
+    m_shelfAvatarButton = new QPushButton;
+    m_shelfAvatarButton->setObjectName("shelfAvatarButton");
+    m_shelfAvatarButton->setProperty("avatarButton", true);
+    m_shelfAvatarButton->setFixedSize(36, 36);
+    m_shelfAvatarButton->setIconSize(QSize(34, 34));
+    m_shelfAvatarButton->setToolTip("个人信息");
+    m_shelfAvatarButton->setAccessibleName("个人信息");
+    m_shelfAvatarButton->setCursor(Qt::PointingHandCursor);
     headerRow->addWidget(m_syncButton, 0, Qt::AlignBottom);
     headerRow->addWidget(m_openButton, 0, Qt::AlignBottom);
     headerRow->addWidget(m_removeButton, 0, Qt::AlignBottom);
     headerRow->addWidget(m_importButton, 0, Qt::AlignBottom);
+    headerRow->addWidget(m_shelfAvatarButton, 0, Qt::AlignBottom);
     shelfLayout->addLayout(headerRow);
     shelfLayout->addSpacing(10);
     m_shelfRule->setDarkTheme(m_darkTheme);
     shelfLayout->addWidget(m_shelfRule);
     shelfLayout->addSpacing(2);
 
+    auto *contentRow = new QHBoxLayout;
+    contentRow->setSpacing(8);
+    auto *shelfColumn = new QVBoxLayout;
+    shelfColumn->setSpacing(0);
+
     auto *countRow = new QHBoxLayout;
     m_shelfCount = new QLabel;
     m_shelfCount->setObjectName("shelfCount");
     countRow->addStretch(1);
     countRow->addWidget(m_shelfCount);
-    shelfLayout->addLayout(countRow);
+    shelfColumn->addLayout(countRow);
 
     m_shelf->setObjectName("shelf");
     m_shelf->setViewMode(QListView::IconMode);
@@ -138,8 +162,14 @@ void MainWindow::buildShelfPage()
     m_emptyState->setObjectName("emptyState");
     m_emptyState->setAlignment(Qt::AlignCenter);
     m_emptyState->setWordWrap(true);
-    shelfLayout->addWidget(m_emptyState, 1);
-    shelfLayout->addWidget(m_shelf, 1);
+    shelfColumn->addWidget(m_emptyState, 1);
+    shelfColumn->addWidget(m_shelf, 1);
+    contentRow->addLayout(shelfColumn, 1);
+
+    m_wishlistPanel = new WishlistPanel;
+    m_wishlistPanel->setFixedWidth(200);
+    contentRow->addWidget(m_wishlistPanel);
+    shelfLayout->addLayout(contentRow, 1);
     m_pages->addWidget(m_shelfPage);
 }
 
@@ -199,11 +229,20 @@ void MainWindow::buildReaderPage()
     m_notesButton->setObjectName("notesButton");
     m_notesButton->setCheckable(true);
     m_notesButton->setToolTip("打开读书笔记侧栏");
+    m_readerAvatarButton = new QPushButton;
+    m_readerAvatarButton->setObjectName("readerAvatarButton");
+    m_readerAvatarButton->setProperty("avatarButton", true);
+    m_readerAvatarButton->setFixedSize(36, 36);
+    m_readerAvatarButton->setIconSize(QSize(34, 34));
+    m_readerAvatarButton->setToolTip("个人信息");
+    m_readerAvatarButton->setAccessibleName("个人信息");
+    m_readerAvatarButton->setCursor(Qt::PointingHandCursor);
     toolbar->addWidget(m_smallerButton);
     toolbar->addWidget(m_largerButton);
     toolbar->addWidget(m_settingsButton);
     toolbar->addWidget(m_themeButton);
     toolbar->addWidget(m_notesButton);
+    toolbar->addWidget(m_readerAvatarButton);
     readerLayout->addLayout(toolbar);
     readerLayout->addSpacing(10);
     m_readerRule->setDarkTheme(m_darkTheme);
@@ -282,11 +321,21 @@ void MainWindow::buildReaderPage()
     m_selectionNoteButton->setVisible(false);
 }
 
+void MainWindow::buildProfilePage()
+{
+    m_profilePage = new ProfilePage;
+    m_pages->addWidget(m_profilePage);
+}
+
 void MainWindow::connectSignals()
 {
     m_saveTimer->setSingleShot(true);
     m_saveTimer->setInterval(700);
     connect(m_saveTimer, &QTimer::timeout, this, &MainWindow::saveCurrentPosition);
+    m_readingTimer->setInterval(1000);
+    connect(m_readingTimer, &QTimer::timeout, this, &MainWindow::recordReadingTick);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState) { updateReadingTimer(); });
     connect(m_reader, &ReaderWidget::positionChanged, this, [this] {
         m_saveTimer->start();
         hideSelectionNoteButton();
@@ -327,7 +376,8 @@ void MainWindow::connectSignals()
     connect(m_backButton, &QPushButton::clicked, this, [this] {
         saveCurrentPosition();
         hideSelectionNoteButton();
-        m_pages->setCurrentIndex(0);
+        m_pages->setCurrentIndex(ShelfIndex);
+        updateReadingTimer();
     });
     connect(m_smallerButton, &QPushButton::clicked, this, [this] {
         m_fontSize = qMax(12, m_fontSize - 1);
@@ -389,9 +439,20 @@ void MainWindow::connectSignals()
         if (!m_reader->findText(m_searchField->text())) statusBar()->showMessage("没有找到匹配内容。", 3000);
     });
     connect(m_searchField, &QLineEdit::returnPressed, m_searchButton, &QPushButton::click);
+    connect(m_shelfAvatarButton, &QPushButton::clicked, this, &MainWindow::showProfile);
+    connect(m_readerAvatarButton, &QPushButton::clicked, this, &MainWindow::showProfile);
+    connect(m_profilePage, &ProfilePage::backRequested, this, &MainWindow::leaveProfile);
+    connect(m_profilePage, &ProfilePage::editRequested, this, &MainWindow::editProfile);
+    connect(m_wishlistPanel, &WishlistPanel::addRequested, this, &MainWindow::addWish);
+    connect(m_wishlistPanel, &WishlistPanel::editRequested, this, &MainWindow::editWish);
+    connect(m_wishlistPanel, &WishlistPanel::removeRequested, this, &MainWindow::removeWish);
 }
 
-MainWindow::~MainWindow() { saveCurrentPosition(); }
+MainWindow::~MainWindow()
+{
+    saveCurrentPosition();
+    flushReadingTime();
+}
 
 void MainWindow::applyTheme()
 {
@@ -402,6 +463,8 @@ void MainWindow::applyTheme()
     m_readerRule->setDarkTheme(m_darkTheme);
     m_shelfDelegate->setDarkTheme(m_darkTheme);
     m_reader->setDarkTheme(m_darkTheme);
+    m_profilePage->setDarkTheme(m_darkTheme);
+    updateAvatars();
     m_themeButton->setText(m_darkTheme ? "晨读" : "夜读");
     m_themeButton->setToolTip(m_darkTheme ? "切换到纸色日间阅读" : "切换到夜读配色");
     m_shelf->viewport()->update();
@@ -523,11 +586,12 @@ void MainWindow::openBook(int row)
     m_reader->setPosition(book.position);
     reloadReaderMetadata(book);
     updateReaderFooter();
-    m_pages->setCurrentIndex(1);
+    m_pages->setCurrentIndex(ReaderIndex);
     m_reader->setFocus();
     QString error;
     m_store.savePosition(book.id, book.position, &error);
     refreshShelf();
+    updateReadingTimer();
 }
 
 void MainWindow::removeSelectedBook()
@@ -573,6 +637,7 @@ void MainWindow::removeSelectedBook()
         m_chapterLabel->setVisible(false);
         updateReaderFooter();
     }
+    updateReadingTimer();
     refreshShelf();
     statusBar()->showMessage(QString("已从书架移除《%1》").arg(title), 5000);
 }
@@ -786,5 +851,141 @@ void MainWindow::importSyncFolder(const QString &folderPath)
 void MainWindow::closeEvent(QCloseEvent *event)
 {
     saveCurrentPosition();
+    flushReadingTime();
     event->accept();
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::ActivationChange) updateReadingTimer();
+}
+
+void MainWindow::refreshProfile()
+{
+    m_profilePage->setProfile(m_profile.nickname(), m_profile.bio());
+    m_profilePage->setReading(m_profile, QDate::currentDate());
+    updateAvatars();
+}
+
+void MainWindow::refreshWishlist()
+{
+    m_wishlistPanel->setWishes(m_profile.wishes());
+}
+
+void MainWindow::updateAvatars()
+{
+    const QIcon icon(Theme::avatarPixmap(m_profile.nickname(), 34, m_darkTheme));
+    for (QPushButton *button : {m_shelfAvatarButton, m_readerAvatarButton}) {
+        if (!button) continue;
+        button->setIcon(icon);
+        button->setIconSize(QSize(34, 34));
+    }
+}
+
+void MainWindow::showProfile()
+{
+    if (m_pages->currentIndex() == ProfileIndex) return;
+    m_profileReturnIndex = m_pages->currentIndex();
+    refreshProfile();
+    m_pages->setCurrentIndex(ProfileIndex);
+    updateReadingTimer();
+}
+
+void MainWindow::leaveProfile()
+{
+    if (m_pages->currentIndex() != ProfileIndex) return;
+    m_pages->setCurrentIndex(m_profileReturnIndex);
+    if (m_profileReturnIndex == ShelfIndex) refreshShelf();
+    updateReadingTimer();
+}
+
+void MainWindow::editProfile()
+{
+    ProfileDialog dialog(this);
+    dialog.setProfile(m_profile.nickname(), m_profile.bio());
+    if (dialog.exec() != QDialog::Accepted) return;
+    QString error;
+    if (!m_profile.setProfile(dialog.nickname(), dialog.bio(), &error)) {
+        QMessageBox::warning(this, "无法保存资料", error);
+        return;
+    }
+    refreshProfile();
+}
+
+void MainWindow::addWish()
+{
+    WishDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) return;
+    QString error;
+    if (m_profile.addWish(dialog.wishTitle(), dialog.wishAuthor(), dialog.wishNote(), &error).isEmpty()) {
+        QMessageBox::warning(this, "无法添加愿望", error);
+        return;
+    }
+    refreshWishlist();
+}
+
+void MainWindow::editWish(const Wish &wish)
+{
+    WishDialog dialog(this);
+    dialog.setWish(wish);
+    if (dialog.exec() != QDialog::Accepted) return;
+    QString error;
+    if (!m_profile.updateWish(wish.id, dialog.wishTitle(), dialog.wishAuthor(), dialog.wishNote(),
+                             &error)) {
+        QMessageBox::warning(this, "无法保存愿望", error);
+        return;
+    }
+    refreshWishlist();
+}
+
+void MainWindow::removeWish(const QString &id)
+{
+    QString error;
+    if (!m_profile.removeWish(id, &error)) {
+        QMessageBox::warning(this, "无法移除愿望", error);
+        return;
+    }
+    refreshWishlist();
+}
+
+bool MainWindow::isReadingActive() const
+{
+    return m_pages->currentIndex() == ReaderIndex && !m_currentBookId.isEmpty()
+        && isActiveWindow() && QApplication::applicationState() == Qt::ApplicationActive;
+}
+
+void MainWindow::updateReadingTimer()
+{
+    if (isReadingActive()) {
+        if (!m_readingTimer->isActive()) m_readingTimer->start();
+        return;
+    }
+    if (m_readingTimer->isActive()) {
+        m_readingTimer->stop();
+        flushReadingTime();
+    }
+}
+
+void MainWindow::recordReadingTick()
+{
+    if (!isReadingActive()) {
+        updateReadingTimer();
+        return;
+    }
+    m_profile.addReadingSeconds(QDate::currentDate(), 1);
+    ++m_unsavedReadingSeconds;
+    if (m_unsavedReadingSeconds >= 15) flushReadingTime();
+}
+
+void MainWindow::flushReadingTime()
+{
+    if (m_unsavedReadingSeconds <= 0) return;
+    const int pending = m_unsavedReadingSeconds;
+    m_unsavedReadingSeconds = 0;
+    QString error;
+    if (!m_profile.save(&error)) {
+        m_unsavedReadingSeconds = pending;
+        statusBar()->showMessage(QString("阅读记录保存失败：%1").arg(error), 4000);
+    }
 }

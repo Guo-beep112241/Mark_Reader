@@ -2,10 +2,14 @@
 #include "coverart.h"
 #include "mainwindow.h"
 #include "librarystore.h"
+#include "profilepage.h"
+#include "readerprofile.h"
 #include "readerwidget.h"
+#include "readingheatmap.h"
 #include "retrowidgets.h"
 #include "settingsdialog.h"
 #include "theme.h"
+#include "wishlistpanel.h"
 
 #include <QBuffer>
 #include <QComboBox>
@@ -25,6 +29,7 @@
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -128,6 +133,7 @@ private slots:
         QStandardPaths::setTestModeEnabled(true);
         QCoreApplication::setOrganizationName(QStringLiteral("MarkReaderTests"));
         QCoreApplication::setApplicationName(QStringLiteral("MarkReaderTests"));
+        qRegisterMetaType<Wish>("Wish");
     }
 
     void importsCopiesAndRestoresProgress()
@@ -791,6 +797,10 @@ private slots:
         QVERIFY(lightSheet.contains("noteSidebar"));
         QVERIFY(lightSheet.contains("selectionNoteButton"));
         QVERIFY(darkSheet.contains("noteCard"));
+        QVERIFY(lightSheet.contains("profileCard"));
+        QVERIFY(lightSheet.contains("wishCard"));
+        QVERIFY(lightSheet.contains("avatarButton"));
+        QVERIFY(lightSheet.contains("wishNoteEdit"));
         QVERIFY(darkSheet.contains(dark.ink.name()));
         QVERIFY(darkSheet.contains(dark.backdropTop.name()));
         // 蓝色原生高亮不应再出现，样式表的占位符也必须全部替换。
@@ -1020,11 +1030,16 @@ private slots:
         QVERIFY(window.findChild<AnnotationPanel *>() != nullptr);
         QVERIFY(window.findChild<QComboBox *>(QStringLiteral("pageMode")) != nullptr);
         QVERIFY(window.findChild<QLineEdit *>(QStringLiteral("searchField")) != nullptr);
+        QVERIFY(window.findChild<ProfilePage *>() != nullptr);
+        QVERIFY(window.findChild<WishlistPanel *>() != nullptr);
+        QVERIFY(window.findChild<ReadingHeatmap *>() != nullptr);
+        QVERIFY(window.findChild<QPushButton *>(QStringLiteral("shelfAvatarButton")) != nullptr);
+        QVERIFY(window.findChild<QPushButton *>(QStringLiteral("readerAvatarButton")) != nullptr);
         const QList<QString> buttonTexts = {
             QStringLiteral("同步文件夹"), QStringLiteral("导入书籍"), QStringLiteral("打开选中"),
             QStringLiteral("从书架移除"), QStringLiteral("‹ 书架"), QStringLiteral("设置"),
             QStringLiteral("笔记"), QStringLiteral("划词笔记"), QStringLiteral("添加书签"),
-            QStringLiteral("查找下一处"),
+            QStringLiteral("查找下一处"), QStringLiteral("编辑资料"), QStringLiteral("＋ 添加"),
         };
         for (const QString &text : buttonTexts)
             QVERIFY2(buttonWithText(&window, text) != nullptr, qPrintable(text));
@@ -1127,6 +1142,496 @@ private slots:
         darkPainter.end();
         QVERIFY(canvas.pixelColor(99, 120) != QColor(Qt::white));
         QVERIFY(canvas.pixelColor(20, 40) != lightCard);
+    }
+
+    void readerProfilePersistsPersonalInfoAndWishlist()
+    {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const QString dataPath = directory.filePath("app");
+        {
+            ReaderProfile profile(dataPath);
+            QCOMPARE(profile.nickname(), QStringLiteral("书友"));
+            QVERIFY(profile.bio().isEmpty());
+            QVERIFY(profile.wishes().isEmpty());
+
+            QString error;
+            QVERIFY(!profile.setProfile(QStringLiteral("   "), QStringLiteral("简介"), &error));
+            QVERIFY(error.contains(QStringLiteral("昵称")));
+            QVERIFY2(profile.setProfile(QStringLiteral(" 阿元 "), QStringLiteral(" 慢慢读 "), &error),
+                     qPrintable(error));
+            QCOMPARE(profile.nickname(), QStringLiteral("阿元"));
+            QCOMPARE(profile.bio(), QStringLiteral("慢慢读"));
+
+            const QString firstId = profile.addWish(QStringLiteral(" 百年孤独 "),
+                                                    QStringLiteral(" 马尔克斯 "),
+                                                    QStringLiteral(" 朋友推荐 "), &error);
+            QVERIFY2(!firstId.isEmpty(), qPrintable(error));
+            QVERIFY(profile.addWish(QStringLiteral("   "), QString(), QString(), &error).isEmpty());
+            QVERIFY(error.contains(QStringLiteral("书名")));
+            const QString secondId = profile.addWish(QStringLiteral("额尔古纳河右岸"),
+                                                     QStringLiteral("迟子建"), QString(), &error);
+            QVERIFY2(!secondId.isEmpty(), qPrintable(error));
+            QCOMPARE(profile.wishes().size(), 2);
+            QCOMPARE(profile.wishes().first().title, QStringLiteral("百年孤独"));
+            QCOMPARE(profile.wishes().first().author, QStringLiteral("马尔克斯"));
+            QCOMPARE(profile.wishes().first().note, QStringLiteral("朋友推荐"));
+            QVERIFY(profile.wishes().first().addedAt.isValid());
+            QVERIFY(profile.wishes().first().id != profile.wishes().at(1).id);
+
+            QVERIFY2(profile.updateWish(firstId, QStringLiteral("百年孤独"),
+                                        QStringLiteral("加西亚·马尔克斯"), QStringLiteral("重读"),
+                                        &error),
+                     qPrintable(error));
+            QVERIFY(!profile.updateWish(QStringLiteral("missing"), QStringLiteral("x"), QString(),
+                                        QString(), &error));
+            QVERIFY(error.contains(QStringLiteral("找不到")));
+            QVERIFY(!profile.updateWish(firstId, QStringLiteral(" "), QString(), QString(), &error));
+            QVERIFY(profile.removeWish(secondId, &error));
+            QVERIFY(!profile.removeWish(secondId, &error));
+        }
+        ReaderProfile reopened(dataPath);
+        QCOMPARE(reopened.nickname(), QStringLiteral("阿元"));
+        QCOMPARE(reopened.bio(), QStringLiteral("慢慢读"));
+        QCOMPARE(reopened.wishes().size(), 1);
+        QCOMPARE(reopened.wishes().first().title, QStringLiteral("百年孤独"));
+        QCOMPARE(reopened.wishes().first().author, QStringLiteral("加西亚·马尔克斯"));
+        QCOMPARE(reopened.wishes().first().note, QStringLiteral("重读"));
+        QVERIFY(QFile::exists(QDir(dataPath).filePath(QStringLiteral("profile.json"))));
+    }
+
+    void readerProfileFallsBackWhenFileIsCorrupt()
+    {
+        QTemporaryDir directory;
+        const QString dataPath = directory.filePath("app");
+        QVERIFY(QDir().mkpath(dataPath));
+        QVERIFY(writeTextFile(QDir(dataPath).filePath(QStringLiteral("profile.json")),
+                              "{not valid json"));
+        ReaderProfile profile(dataPath);
+        QCOMPARE(profile.nickname(), QStringLiteral("书友"));
+        QVERIFY(profile.wishes().isEmpty());
+        QCOMPARE(profile.totalReadingSeconds(), 0);
+        QVERIFY(profile.setProfile(QStringLiteral("阿元"), QString()));
+        ReaderProfile reopened(dataPath);
+        QCOMPARE(reopened.nickname(), QStringLiteral("阿元"));
+    }
+
+    void readerProfileTracksDailyReadingAndStreaks()
+    {
+        QTemporaryDir directory;
+        const QString dataPath = directory.filePath("app");
+        ReaderProfile profile(dataPath);
+        const QDate today(2026, 12, 26);
+        profile.addReadingSeconds(today, 1200);
+        profile.addReadingSeconds(today, 600);
+        profile.addReadingSeconds(today.addDays(-1), 300);
+        profile.addReadingSeconds(today.addDays(-2), 60);
+        profile.addReadingSeconds(today.addDays(-4), 1800);
+        profile.addReadingSeconds(today.addDays(-5), 60);
+        profile.addReadingSeconds(today.addDays(-6), 60);
+        profile.addReadingSeconds(today.addDays(-7), 60);
+        profile.addReadingSeconds(today.addDays(-8), 60);
+        profile.addReadingSeconds(today.addDays(-9), 0);
+        profile.addReadingSeconds(today.addDays(-10), -50);
+        profile.addReadingSeconds(QDate(), 120);
+
+        QCOMPARE(profile.readingSeconds(today), 1800);
+        QCOMPARE(profile.readingSeconds(today.addDays(-9)), 0);
+        QCOMPARE(profile.totalReadingSeconds(), 4200);
+        QCOMPARE(profile.readingDays(), 8);
+        QCOMPARE(profile.currentStreak(today), 3);
+        QCOMPARE(profile.currentStreak(today.addDays(1)), 3);
+        QCOMPARE(profile.currentStreak(today.addDays(3)), 0);
+        QCOMPARE(profile.longestStreak(), 5);
+        QVERIFY(profile.save());
+        profile.addReadingSeconds(today.addDays(-20), 30);
+        QVERIFY(profile.save());
+
+        ReaderProfile reopened(dataPath);
+        QCOMPARE(reopened.readingSeconds(today), 1800);
+        QCOMPARE(reopened.readingSeconds(today.addDays(-20)), 30);
+        QCOMPARE(reopened.totalReadingSeconds(), 4230);
+        QCOMPARE(reopened.longestStreak(), 5);
+        QCOMPARE(reopened.currentStreak(today), 3);
+        QCOMPARE(reopened.readingDays(), 9);
+    }
+
+    void readingHeatLevelsAndAvatarUseThemePalette()
+    {
+        QCOMPARE(readingHeatLevel(0), 0);
+        QCOMPARE(readingHeatLevel(-10), 0);
+        QCOMPARE(readingHeatLevel(1), 1);
+        QCOMPARE(readingHeatLevel(15 * 60 - 1), 1);
+        QCOMPARE(readingHeatLevel(15 * 60), 2);
+        QCOMPARE(readingHeatLevel(30 * 60 - 1), 2);
+        QCOMPARE(readingHeatLevel(30 * 60), 3);
+        QCOMPARE(readingHeatLevel(60 * 60 - 1), 3);
+        QCOMPARE(readingHeatLevel(60 * 60), 4);
+        QCOMPARE(readingHeatLevel(4 * 60 * 60), 4);
+        for (int level = 0; level <= 4; ++level) {
+            QVERIFY(Theme::heatColor(level, false) != Theme::heatColor(level, true));
+            if (level > 0) {
+                QVERIFY(Theme::heatColor(level, false) != Theme::heatColor(level - 1, false));
+                QVERIFY(Theme::heatColor(level, true) != Theme::heatColor(level - 1, true));
+            }
+        }
+
+        const QPixmap light = Theme::avatarPixmap(QStringLiteral("阿元"), 72, false);
+        const QPixmap dark = Theme::avatarPixmap(QStringLiteral("阿元"), 72, true);
+        QVERIFY(!light.isNull());
+        QVERIFY(!dark.isNull());
+        QCOMPARE(light.devicePixelRatio(), 2.0);
+        QCOMPARE(light.toImage().size(), QSize(144, 144));
+        QVERIFY(light.toImage() != dark.toImage());
+        // 圆形以外的角落保持透明。
+        QCOMPARE(light.toImage().pixelColor(0, 0).alpha(), 0);
+        QVERIFY(Theme::avatarPixmap(QStringLiteral("阿元"), 72, false).toImage()
+                != Theme::avatarPixmap(QStringLiteral("小林"), 72, false).toImage());
+        QVERIFY(!Theme::avatarPixmap(QString(), 72, false).isNull());
+        QVERIFY(Theme::avatarPixmap(QStringLiteral("阿元"), 0, false).isNull());
+    }
+
+    void readingHeatmapPaintsActivityAndExplainsTooltip()
+    {
+        ReadingHeatmap heatmap;
+        const QDate today(2026, 12, 26);
+        QMap<QDate, int> reading;
+        reading.insert(today, 3600);
+        reading.insert(today.addDays(-1), 20 * 60);
+        heatmap.setToday(today);
+        heatmap.setReadingSeconds(reading);
+
+        QCOMPARE(heatmap.endDate(), today);
+        QCOMPARE(heatmap.startDate().dayOfWeek(), 1);
+        QVERIFY(heatmap.startDate() <= today.addDays(-363));
+        QVERIFY(heatmap.columnCount() >= 52 && heatmap.columnCount() <= 53);
+        QCOMPARE(heatmap.tooltipFor(today), QStringLiteral("2026-12-26 · 阅读 1 小时"));
+        QCOMPARE(heatmap.tooltipFor(today.addDays(-1)), QStringLiteral("2026-12-25 · 阅读 20 分钟"));
+        QCOMPARE(heatmap.tooltipFor(today.addDays(-2)), QStringLiteral("2026-12-24 · 未阅读"));
+        QVERIFY(heatmap.tooltipFor(today.addDays(1)).isEmpty());
+        QVERIFY(heatmap.tooltipFor(heatmap.startDate().addDays(-1)).isEmpty());
+        reading.insert(today.addDays(-3), 75 * 60);
+        heatmap.setReadingSeconds(reading);
+        QCOMPARE(heatmap.tooltipFor(today.addDays(-3)), QStringLiteral("2026-12-23 · 阅读 1 小时 15 分钟"));
+
+        const QRect todayCell = heatmap.cellRect(today);
+        QVERIFY(todayCell.isValid());
+        QCOMPARE(heatmap.dateAt(todayCell.center()), today);
+        QVERIFY(!heatmap.dateAt(todayCell.topRight() + QPoint(2, 0)).isValid());
+        QVERIFY(!heatmap.cellRect(today.addDays(1)).isValid());
+        QVERIFY(!heatmap.cellRect(heatmap.startDate().addDays(-1)).isValid());
+
+        const QSize expectedSize = heatmap.sizeHint();
+        QCOMPARE(heatmap.size(), expectedSize);
+        QImage canvas(heatmap.size(), QImage::Format_ARGB32);
+        canvas.fill(Qt::white);
+        heatmap.render(&canvas);
+        QCOMPARE(canvas.pixelColor(todayCell.center()), Theme::heatColor(4, false));
+        QCOMPARE(canvas.pixelColor(heatmap.cellRect(today.addDays(-1)).center()),
+                 Theme::heatColor(2, false));
+        QCOMPARE(canvas.pixelColor(heatmap.cellRect(today.addDays(-3)).center()),
+                 Theme::heatColor(4, false));
+        const QDate emptyDay = today.addDays(-10);
+        QVERIFY(heatmap.cellRect(emptyDay).isValid());
+        QCOMPARE(canvas.pixelColor(heatmap.cellRect(emptyDay).center()), Theme::heatColor(0, false));
+
+        heatmap.setDarkTheme(true);
+        QImage darkCanvas(heatmap.size(), QImage::Format_ARGB32);
+        darkCanvas.fill(Qt::white);
+        heatmap.render(&darkCanvas);
+        QCOMPARE(darkCanvas.pixelColor(todayCell.center()), Theme::heatColor(4, true));
+        QCOMPARE(darkCanvas.pixelColor(heatmap.cellRect(emptyDay).center()),
+                 Theme::heatColor(0, true));
+        QVERIFY(darkCanvas != canvas);
+
+        // 跨天后图表整体向前滚动一天。
+        heatmap.setToday(today.addDays(1));
+        QCOMPARE(heatmap.endDate(), today.addDays(1));
+        const QRect newTodayCell = heatmap.cellRect(today.addDays(1));
+        QVERIFY(newTodayCell.isValid());
+        QCOMPARE(heatmap.dateAt(newTodayCell.center()), today.addDays(1));
+        QVERIFY(heatmap.cellRect(today.addDays(1)).center() != todayCell.center());
+    }
+
+    void profilePageShowsPersonalInfoAndReadingSummary()
+    {
+        QTemporaryDir directory;
+        ReaderProfile profile(directory.filePath("app"));
+        QVERIFY(profile.setProfile(QStringLiteral("阿元"), QStringLiteral("在字里行间，慢慢走。")));
+        const QDate today(2026, 12, 26);
+        for (int offset = 0; offset < 3; ++offset)
+            profile.addReadingSeconds(today.addDays(-offset), 1200);
+        profile.addReadingSeconds(today.addDays(-10), 4200);
+
+        ProfilePage page;
+        page.resize(1100, 780);
+        page.setProfile(profile.nickname(), profile.bio());
+        page.setReading(profile, today);
+
+        auto *nickname = page.findChild<QLabel *>(QStringLiteral("profileNickname"));
+        auto *bio = page.findChild<QLabel *>(QStringLiteral("profileBio"));
+        auto *avatar = page.findChild<QLabel *>(QStringLiteral("profileAvatar"));
+        auto *total = page.findChild<QLabel *>(QStringLiteral("profileTotalValue"));
+        auto *streak = page.findChild<QLabel *>(QStringLiteral("profileStreakValue"));
+        auto *longest = page.findChild<QLabel *>(QStringLiteral("profileLongestValue"));
+        auto *days = page.findChild<QLabel *>(QStringLiteral("profileDaysValue"));
+        auto *range = page.findChild<QLabel *>(QStringLiteral("profileRange"));
+        auto *heatmap = page.findChild<ReadingHeatmap *>();
+        QVERIFY(nickname && bio && avatar && total && streak && longest && days && range && heatmap);
+        QCOMPARE(nickname->text(), QStringLiteral("阿元"));
+        QCOMPARE(bio->text(), QStringLiteral("在字里行间，慢慢走。"));
+        QVERIFY(!bio->isHidden());
+        QVERIFY(!avatar->pixmap().isNull());
+        const QImage lightAvatar = avatar->pixmap().toImage();
+        QCOMPARE(total->text(), QStringLiteral("2 小时 10 分"));
+        QCOMPARE(streak->text(), QStringLiteral("3 天"));
+        QCOMPARE(longest->text(), QStringLiteral("3 天"));
+        QCOMPARE(days->text(), QStringLiteral("4 天"));
+        QCOMPARE(range->text(), QStringLiteral("2025-12-22 — 2026-12-26"));
+        QCOMPARE(heatmap->endDate(), today);
+        QCOMPARE(heatmap->startDate().toString(QStringLiteral("yyyy-MM-dd")),
+                 QStringLiteral("2025-12-22"));
+        QCOMPARE(heatmap->tooltipFor(today), QStringLiteral("2026-12-26 · 阅读 20 分钟"));
+
+        QSignalSpy back(&page, &ProfilePage::backRequested);
+        QSignalSpy edit(&page, &ProfilePage::editRequested);
+        auto *backButton = page.findChild<QPushButton *>(QStringLiteral("profileBackButton"));
+        auto *editButton = page.findChild<QPushButton *>(QStringLiteral("editProfileButton"));
+        QVERIFY(backButton && editButton);
+        backButton->click();
+        editButton->click();
+        QCOMPARE(back.count(), 1);
+        QCOMPARE(edit.count(), 1);
+
+        page.setProfile(QStringLiteral("小林"), QString());
+        QCOMPARE(nickname->text(), QStringLiteral("小林"));
+        QVERIFY(bio->isHidden());
+        page.setProfile(QStringLiteral("   "), QStringLiteral("x"));
+        QCOMPARE(nickname->text(), QStringLiteral("书友"));
+        QVERIFY(!bio->isHidden());
+
+        // 夜读配色下页面和热力图都能正常重绘，头像也会换成深色版本。
+        page.setDarkTheme(true);
+        QImage darkCanvas(page.size(), QImage::Format_ARGB32);
+        darkCanvas.fill(Qt::white);
+        page.render(&darkCanvas);
+        QVERIFY(darkCanvas.pixelColor(page.rect().center()) != QColor(Qt::white));
+        QVERIFY(avatar->pixmap().toImage() != lightAvatar);
+    }
+
+    void profileDialogValidatesNickname()
+    {
+        ProfileDialog dialog;
+        auto *nickname = dialog.findChild<QLineEdit *>(QStringLiteral("profileNicknameEdit"));
+        auto *bio = dialog.findChild<QLineEdit *>(QStringLiteral("profileBioEdit"));
+        auto *save = dialog.findChild<QPushButton *>(QStringLiteral("primaryButton"));
+        QVERIFY(nickname && bio && save);
+        QVERIFY(!save->isEnabled());
+        dialog.setProfile(QStringLiteral("阿元"), QStringLiteral("慢慢读"));
+        QCOMPARE(dialog.nickname(), QStringLiteral("阿元"));
+        QCOMPARE(dialog.bio(), QStringLiteral("慢慢读"));
+        QVERIFY(save->isEnabled());
+        nickname->setText(QStringLiteral("   "));
+        QVERIFY(!save->isEnabled());
+        nickname->setText(QStringLiteral(" 小林 "));
+        QVERIFY(save->isEnabled());
+        QCOMPARE(dialog.nickname(), QStringLiteral("小林"));
+        save->click();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+
+    void wishlistPanelShowsWishesAndEmitsActions()
+    {
+        WishlistPanel panel;
+        Wish first;
+        first.id = QStringLiteral("w1");
+        first.title = QStringLiteral("百年孤独");
+        first.author = QStringLiteral("加西亚·马尔克斯");
+        first.note = QStringLiteral("朋友推荐");
+        Wish second;
+        second.id = QStringLiteral("w2");
+        second.title = QStringLiteral("额尔古纳河右岸");
+        second.author = QStringLiteral("迟子建");
+        panel.setWishes({first, second});
+        QCOMPARE(panel.wishCount(), 2);
+        QCOMPARE(panel.findChildren<QFrame *>(QStringLiteral("wishCard")).size(), 2);
+        QStringList titles;
+        for (QLabel *label : panel.findChildren<QLabel *>(QStringLiteral("wishTitle")))
+            titles.append(label->text());
+        QCOMPARE(titles, QStringList({QStringLiteral("百年孤独"), QStringLiteral("额尔古纳河右岸")}));
+        QStringList notes;
+        for (QLabel *label : panel.findChildren<QLabel *>(QStringLiteral("wishNote")))
+            notes.append(label->text());
+        QCOMPARE(notes, QStringList({QStringLiteral("朋友推荐")}));
+
+        QSignalSpy add(&panel, &WishlistPanel::addRequested);
+        QSignalSpy edit(&panel, &WishlistPanel::editRequested);
+        QSignalSpy remove(&panel, &WishlistPanel::removeRequested);
+        auto *addButton = panel.findChild<QPushButton *>(QStringLiteral("wishAddButton"));
+        QVERIFY(addButton != nullptr);
+        addButton->click();
+        QCOMPARE(add.count(), 1);
+
+        const auto editButtons = panel.findChildren<QPushButton *>(QStringLiteral("wishEditButton"));
+        const auto removeButtons = panel.findChildren<QPushButton *>(QStringLiteral("wishRemoveButton"));
+        QCOMPARE(editButtons.size(), 2);
+        QCOMPARE(removeButtons.size(), 2);
+        editButtons.first()->click();
+        QCOMPARE(edit.count(), 1);
+        QCOMPARE(edit.first().at(0).value<Wish>().id, QStringLiteral("w1"));
+        QCOMPARE(edit.first().at(0).value<Wish>().title, QStringLiteral("百年孤独"));
+        removeButtons.last()->click();
+        QCOMPARE(remove.count(), 1);
+        QCOMPARE(remove.first().at(0).toString(), QStringLiteral("w2"));
+
+        panel.setWishes({});
+        QCOMPARE(panel.wishCount(), 0);
+        QVERIFY(panel.findChild<QLabel *>(QStringLiteral("wishEmpty")) != nullptr);
+        QVERIFY(panel.findChildren<QFrame *>(QStringLiteral("wishCard")).isEmpty());
+        QVERIFY(panel.findChildren<QLabel *>(QStringLiteral("wishTitle")).isEmpty());
+    }
+
+    void wishDialogAddsAndEditsWishFields()
+    {
+        WishDialog dialog;
+        auto *title = dialog.findChild<QLineEdit *>(QStringLiteral("wishTitleEdit"));
+        auto *author = dialog.findChild<QLineEdit *>(QStringLiteral("wishAuthorEdit"));
+        auto *note = dialog.findChild<QPlainTextEdit *>(QStringLiteral("wishNoteEdit"));
+        auto *save = dialog.findChild<QPushButton *>(QStringLiteral("primaryButton"));
+        QVERIFY(title && author && note && save);
+        QVERIFY(!save->isEnabled());
+        title->setText(QStringLiteral("  百年孤独 "));
+        author->setText(QStringLiteral(" 马尔克斯 "));
+        note->setPlainText(QStringLiteral(" 朋友推荐 "));
+        QVERIFY(save->isEnabled());
+        QCOMPARE(dialog.wishTitle(), QStringLiteral("百年孤独"));
+        QCOMPARE(dialog.wishAuthor(), QStringLiteral("马尔克斯"));
+        QCOMPARE(dialog.wishNote(), QStringLiteral("朋友推荐"));
+
+        Wish wish;
+        wish.id = QStringLiteral("w");
+        wish.title = QStringLiteral("额尔古纳河右岸");
+        wish.author = QStringLiteral("迟子建");
+        wish.note = QStringLiteral("想读");
+        dialog.setWish(wish);
+        QCOMPARE(dialog.windowTitle(), QStringLiteral("编辑愿望"));
+        QCOMPARE(dialog.wishTitle(), QStringLiteral("额尔古纳河右岸"));
+        QCOMPARE(dialog.wishAuthor(), QStringLiteral("迟子建"));
+        QCOMPARE(dialog.wishNote(), QStringLiteral("想读"));
+        QVERIFY(save->isEnabled());
+        title->setText(QStringLiteral("   "));
+        QVERIFY(!save->isEnabled());
+        title->setText(QStringLiteral("新书名"));
+        save->click();
+        QCOMPARE(dialog.result(), int(QDialog::Accepted));
+    }
+
+    void mainWindowShowsProfileWishlistAndRecordsReading()
+    {
+        const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        QDir(dataDir).removeRecursively();
+        QDir().mkpath(dataDir);
+        QSettings().clear();
+        const QDate today = QDate::currentDate();
+        {
+            ReaderProfile profile(dataDir);
+            QVERIFY(profile.setProfile(QStringLiteral("阿元"), QStringLiteral("慢慢读")));
+            QVERIFY(!profile.addWish(QStringLiteral("百年孤独"), QStringLiteral("马尔克斯"),
+                                     QStringLiteral("朋友推荐")).isEmpty());
+            profile.addReadingSeconds(today.addDays(-1), 3600);
+            QVERIFY(profile.save());
+        }
+        QTemporaryDir sourceDir;
+        QVERIFY(sourceDir.isValid());
+        const QString sourcePath = sourceDir.filePath("reading.txt");
+        QVERIFY(writeTextFile(sourcePath, QStringLiteral("第一段。\n\n第二段。\n").toUtf8()));
+        LibraryStore store(dataDir);
+        QString error;
+        QVERIFY2(!store.importTextFile(sourcePath, &error).isEmpty(), qPrintable(error));
+
+        MainWindow window;
+        window.show();
+        QTest::qWait(150);
+        auto *wishlist = window.findChild<WishlistPanel *>();
+        auto *profilePage = window.findChild<ProfilePage *>();
+        auto *stack = window.findChild<QStackedWidget *>();
+        auto *shelfAvatar = window.findChild<QPushButton *>(QStringLiteral("shelfAvatarButton"));
+        auto *readerAvatar = window.findChild<QPushButton *>(QStringLiteral("readerAvatarButton"));
+        QVERIFY(wishlist && profilePage && stack && shelfAvatar && readerAvatar);
+        QVERIFY(!shelfAvatar->icon().isNull());
+        QVERIFY(!readerAvatar->icon().isNull());
+        QCOMPARE(wishlist->wishCount(), 1);
+        QCOMPARE(wishlist->findChild<QLabel *>(QStringLiteral("wishTitle"))->text(),
+                 QStringLiteral("百年孤独"));
+        QCOMPARE(stack->currentIndex(), 0);
+        QVERIFY(!profilePage->isVisible());
+
+        // 书架头像进入个人信息页，返回后回到书架。
+        shelfAvatar->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 2);
+        QVERIFY(profilePage->isVisible());
+        QCOMPARE(profilePage->findChild<QLabel *>(QStringLiteral("profileNickname"))->text(),
+                 QStringLiteral("阿元"));
+        QCOMPARE(profilePage->findChild<QLabel *>(QStringLiteral("profileBio"))->text(),
+                 QStringLiteral("慢慢读"));
+        QCOMPARE(profilePage->findChild<QLabel *>(QStringLiteral("profileStreakValue"))->text(),
+                 QStringLiteral("1 天"));
+        profilePage->findChild<QPushButton *>(QStringLiteral("profileBackButton"))->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 0);
+
+        // 打开书开始计时；阅读页右上角头像可进入个人信息页并保存本次阅读时长。
+        auto *shelf = window.findChild<QListWidget *>(QStringLiteral("shelf"));
+        QVERIFY(shelf != nullptr);
+        QCOMPARE(shelf->count(), 1);
+        shelf->setCurrentRow(0);
+        QTest::qWait(30);
+        QPushButton *open = buttonWithText(&window, QStringLiteral("打开选中"));
+        QVERIFY(open != nullptr);
+        open->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 1);
+        QTest::qWait(1300);
+        readerAvatar->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 2);
+        QVERIFY(profilePage->isVisible());
+        int recorded = 0;
+        {
+            ReaderProfile saved(dataDir);
+            recorded = saved.readingSeconds(today);
+        }
+        QVERIFY2(recorded >= 1, qPrintable(QString::number(recorded)));
+
+        // 停留在个人信息页时不计阅读时长。
+        QTest::qWait(1300);
+        {
+            ReaderProfile paused(dataDir);
+            QCOMPARE(paused.readingSeconds(today), recorded);
+        }
+        profilePage->findChild<QPushButton *>(QStringLiteral("profileBackButton"))->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 1);
+
+        // 回到书架后停止计时并落盘，之后不再增长。
+        auto *readerBack = window.findChild<QPushButton *>(QStringLiteral("backButton"));
+        QVERIFY(readerBack != nullptr);
+        readerBack->click();
+        QTest::qWait(60);
+        QCOMPARE(stack->currentIndex(), 0);
+        int afterShelf = 0;
+        {
+            ReaderProfile flushed(dataDir);
+            afterShelf = flushed.readingSeconds(today);
+        }
+        QVERIFY(afterShelf >= recorded);
+        QTest::qWait(1300);
+        {
+            ReaderProfile idle(dataDir);
+            QCOMPARE(idle.readingSeconds(today), afterShelf);
+        }
+        QSettings().clear();
     }
 };
 
